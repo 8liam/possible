@@ -21,6 +21,8 @@ export const VARY = {
 
 /** The name of the last place on every run. */
 export const GOAL = 'goal';
+/** What a place is called when the game gives it that name too. Touching it is not the goal. */
+export const NOT_GOAL = 'goal (place)';
 /** The name of where a run starts, when the game does not name it. */
 export const START = 'start';
 

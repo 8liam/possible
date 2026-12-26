@@ -9,7 +9,13 @@ import type { Arrival, Guide, JobResult, Lesson, Miss, Scale, Sighting, Start, T
 import type { Footholds } from './footholds.ts';
 import { cutPlan } from './plan.ts';
 import type { Plan } from './plan.ts';
-import { CONTEXTS, FOOTHOLDS, GAINS, GOAL, KEY, PACES, PLAYER, TRAILS } from './play.config.ts';
+import { CONTEXTS, FOOTHOLDS, GAINS, GOAL, KEY, NOT_GOAL, PACES, PLAYER, TRAILS } from './play.config.ts';
+
+/** What the player touches. Only the search itself may say that it is the goal. */
+export function touchedIn(game: Pick<Game, 'touching'>): string | null {
+  const name = game.touching?.() ?? null;
+  return name === GOAL ? NOT_GOAL : name;
+}
 
 /** Adds moves to a plan while it is played. */
 export interface Grower {
@@ -412,7 +418,7 @@ export class Player<Saved, C extends Controls> {
 
   private touching(level: number, vertical: number): string | null {
     const { game } = this;
-    if (game.touching !== undefined) return game.touching();
+    if (game.touching !== undefined) return touchedIn(game);
     // Neither rising nor falling for a moment: standing on something.
     if (level < 2 || vertical !== 0) return null;
     const { cell } = this.scale;
