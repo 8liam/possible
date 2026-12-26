@@ -5,6 +5,10 @@
  *   git worktree add ../possible-0.1 dbe01cd
  *   (cd ../possible-0.1 && npm install)
  *   node bench/compare.ts ../possible-0.1/dist/index.js --seconds 15 --seeds 5
+ *
+ * What it costs when only runs count that a person can play:
+ *
+ *   node bench/compare.ts --sides four,organic
  */
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
@@ -15,7 +19,7 @@ import { loadGame } from '../src/lib/crew/load-game.ts';
 import type { Control, Problem } from '../src/lib/game/game.types.ts';
 import { Search } from '../src/lib/search/search.ts';
 import type { Random } from '../src/utils/random.ts';
-import { DEFAULT_LEVELS, NEAR, OLD_DETAILS, SIDES } from './compare.config.ts';
+import { ALL_SIDES, DEFAULT_LEVELS, DEFAULT_SIDES, NEAR, OLD_DETAILS, SIDES } from './compare.config.ts';
 import type { Side } from './compare.config.ts';
 
 interface Step {
@@ -89,11 +93,12 @@ async function playOld(file: string, { level, seed }: Task, seconds: number): Pr
   }
 }
 
-async function playNew({ level, seed }: Task, seconds: number, workers: number): Promise<Outcome> {
+async function playNew({ level, seed, side }: Task, seconds: number): Promise<Outcome> {
   const file = levelFile(level);
+  const { workers, isOrganic } = SIDES[side];
   const problem = await loadGame(file);
   const begin = performance.now();
-  const search = new Search(problem, { seed });
+  const search = new Search(problem, { seed, organic: isOrganic });
   const crew = new Crew(search, file, workers);
   const steps: Step[] = [];
   const look = setInterval(() => {
@@ -107,8 +112,8 @@ async function playNew({ level, seed }: Task, seconds: number, workers: number):
   return { steps, tries: search.tries };
 }
 
-function inProcess(old: string, task: Task, seconds: number): Promise<Outcome> {
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), old, '--task', JSON.stringify(task), '--seconds', String(seconds)], { stdio: ['ignore', 'pipe', 'inherit'] });
+function inProcess(old: string | undefined, task: Task, seconds: number): Promise<Outcome> {
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...(old === undefined ? [] : [old]), '--task', JSON.stringify(task), '--seconds', String(seconds)], { stdio: ['ignore', 'pipe', 'inherit'] });
   return new Promise((done, fail) => {
     let text = '';
     child.stdout.on('data', (part: Buffer) => (text += part.toString()));
@@ -140,7 +145,7 @@ function rowOf(level: string, side: Side, outcomes: readonly Outcome[]): string 
   return `| ${cells.join(' | ')} |`;
 }
 
-async function compare(old: string, levels: readonly string[], seeds: number, seconds: number, sides: readonly Side[]): Promise<void> {
+async function compare(old: string | undefined, levels: readonly string[], seeds: number, seconds: number, sides: readonly Side[]): Promise<void> {
   const tasks = Array.from({ length: seeds }, (_, index) => index + 1).flatMap((seed) => levels.flatMap((level) => sides.map((side): Task => ({ level, side, seed }))));
   const done = new Map<Task, Outcome>();
   const play = async (task: Task): Promise<void> => void done.set(task, await inProcess(old, task, seconds));
@@ -148,8 +153,8 @@ async function compare(old: string, levels: readonly string[], seeds: number, se
   for (const seed of new Set(tasks.map((task) => task.seed))) {
     for (const level of levels) {
       const now = tasks.filter((task) => task.seed === seed && task.level === level);
-      await Promise.all(now.filter(({ side }) => side !== 'four').map(play));
-      for (const task of now.filter(({ side }) => side === 'four')) await play(task);
+      await Promise.all(now.filter(({ side }) => SIDES[side].workers <= 1).map(play));
+      for (const task of now.filter(({ side }) => SIDES[side].workers > 1)) await play(task);
     }
   }
   process.stdout.write('| Level | Search | Found | Tries to first run | Seconds to first run | Seconds to within 1% of its best | Best time | Worst seed | Tries |\n|---|---|---|---|---|---|---|---|---|\n');
@@ -165,21 +170,20 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     seconds: { type: 'string', default: '15' }, seeds: { type: 'string', default: '5' }, task: { type: 'string' },
-    levels: { type: 'string', default: DEFAULT_LEVELS }, sides: { type: 'string', default: Object.keys(SIDES).join(',') },
+    levels: { type: 'string', default: DEFAULT_LEVELS }, sides: { type: 'string', default: DEFAULT_SIDES },
   },
 });
 const [old] = positionals;
-if (old === undefined) throw new Error('Say where the old library is.');
 const seconds = Number(values.seconds);
 if (values.task === undefined) {
   const wanted = values.sides.split(',');
-  await compare(old, values.levels.split(','), Number(values.seeds), seconds, (['old', 'one', 'four'] as const).filter((side) => wanted.includes(side)));
+  await compare(old, values.levels.split(','), Number(values.seeds), seconds, ALL_SIDES.filter((side) => wanted.includes(side)));
 } else {
   // It is this script that wrote it.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const task = JSON.parse(values.task) as Task;
-  const { workers } = SIDES[task.side];
-  const outcome = workers === 0 ? await playOld(old, task, seconds) : await playNew(task, seconds, workers);
+  if (task.side === 'old' && old === undefined) throw new Error('Say where the old library is.');
+  const outcome = task.side === 'old' && old !== undefined ? await playOld(old, task, seconds) : await playNew(task, seconds);
   // The old search leaves nothing open, and the threads are gone.
   process.stdout.write(JSON.stringify(outcome));
 }
