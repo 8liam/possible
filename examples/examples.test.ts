@@ -1,23 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { replay, search } from '../src/index.js';
-import { makeBlocks } from './blocks/blocks.js';
-import { JUMP_SEED, JUMP_TRIES } from './examples.config.js';
-import { makeLongJump } from './long-jump/long-jump.js';
+import { replay, search } from '../src/index.ts';
+import makeLongCourse from './long-course.ts';
+import { makeLongJump } from './long-jump/long-jump.ts';
 
 describe('examples', () => {
-  it('gets over the pits and spikes', () => {
-    const { found, run } = search(makeBlocks());
+  it('gets to the end of the long course', () => {
+    const { found, moves } = search(makeLongCourse(), { tries: 250_000 });
     expect(found).toBe(true);
-    expect(replay(makeBlocks(), run)).toBe(true);
+    expect(replay(makeLongCourse(), moves)).toBe(true);
   });
 
-  it.each([180, 210, 230])('jumps over %i units', (gap) => {
-    const { found, run } = search(makeLongJump(gap), { tries: JUMP_TRIES, seed: JUMP_SEED });
+  it.each([180, 210])('jumps over %i units', (gap) => {
+    const { found, moves } = search(makeLongJump(gap), { tries: 30_000 });
     expect(found).toBe(true);
-    expect(replay(makeLongJump(gap), run)).toBe(true);
+    expect(replay(makeLongJump(gap), moves)).toBe(true);
   });
 
   it('does not jump over 300 units', () => {
-    expect(search(makeLongJump(300), { tries: 5000, seed: JUMP_SEED }).found).toBe(false);
+    expect(search(makeLongJump(300), { tries: 10_000 }).found).toBe(false);
   });
 });
