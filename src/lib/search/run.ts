@@ -38,7 +38,9 @@ export function search<C extends Controls>(problem: Problem<unknown, C>, options
     work(asked, () => inquiry.isStageOver || asked.tries >= tries);
     inquiry.advance();
   }
-  return { ...result, verdict: inquiry.verdict };
+  // It may have found a run that breaks no limit after all.
+  work(brain, () => !brain.isRecalling);
+  return { ...resultOf(brain), verdict: inquiry.verdict };
 }
 
 export function resultOf<C extends Controls>({ best, controls, hands, rate, tries, person }: Search<C>): Result<InputOf<C>> {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import makeLowCeiling from '../../../examples/low-ceiling.ts';
 import { makeLongJump } from '../../../examples/long-jump/long-jump.ts';
 import makeTowers from '../../../examples/towers.ts';
+import { button, mouse } from '../game/controls.ts';
 import { replay } from '../game/replay.ts';
 import { search } from '../search/run.ts';
 import { findBreaks } from './breaks.ts';
@@ -25,6 +26,28 @@ describe('an organic search', () => {
     expect(first.found).toBe(true);
     expect(findBreaks(game.controls, game.rate, PERSON, first.moves)).toEqual([]);
     expect(search(makeLongJump(180), OPTIONS)).toEqual(first);
+  });
+
+  it('says so when it is the tremor of a hand that stands in the way', () => {
+    // Whoever turns the view after the first step has lost.
+    let state = { x: 0, isLost: false };
+    const game = {
+      rate: 100,
+      controls: { go: button(), yaw: mouse({ most: 5, degrees: 1 }) },
+      save: () => ({ ...state }),
+      load: (saved: typeof state) => {
+        state = { ...saved };
+      },
+      step: ({ go, yaw }: { readonly go: boolean; readonly yaw: number }) => {
+        state = { x: state.x + (go ? 0.05 : 0), isLost: state.isLost || (yaw !== 0 && state.x > 0.5) };
+      },
+      position: () => [state.x, 0] as const,
+      touching: () => 'floor',
+      failure: () => (state.isLost ? 'moved the view' : null),
+    };
+    const { found, verdict } = search({ game, goal: { min: [3, -1], max: [9, 1] } }, { organic: true, tries: 100_000 });
+    expect(found).toBe(false);
+    expect(verdict).toBe('Possible, but not for a person: a hand shakes by 0.06 degrees.');
   });
 
   it('says which input stands in the way of a person', () => {
