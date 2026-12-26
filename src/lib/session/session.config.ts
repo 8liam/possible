@@ -1,0 +1,9 @@
+/** Changes when a file from before can not be read any more. */
+export const VERSION = 1;
+export const FILES = { folder: '.possible', ending: '.json' } as const;
+/** Seconds between two times that the file is written. */
+export const SAVE_EVERY = 15;
+/** Seconds over which tries per second are measured, and between two looks at the clock. */
+export const SPEED = { over: 3, every: 0.5 } as const;
+/** Trails that wait for someone to look at them. */
+export const MOST_TRAILS = 400;
