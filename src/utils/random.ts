@@ -1,4 +1,8 @@
-/** Repeatable random numbers: the same seed gives the same search. */
+/**
+ * Repeatable random numbers: the same seed gives the same search. `next` is
+ * Mulberry32 by Tommy Ettinger, who gave it to the public domain (CC0 1.0):
+ * https://gist.github.com/tommyettinger/46a874533244883189143505d203312c
+ */
 export class Random {
   private state: number;
 
