@@ -133,6 +133,8 @@ export interface MeasureJob extends JobBase {
   readonly place: string;
   /** Stops when more plays than this were lost. */
   readonly mostLost: number;
+  /** Where the run touches something new, in ticks of the plan. With these, it looks for moves that only work on one exact tick. */
+  readonly stops: readonly { readonly name: string; readonly tick: number }[];
   readonly plays: number;
 }
 
@@ -242,6 +244,8 @@ export interface Measured {
   /** False when it did not even work the way it was found. */
   readonly isTrue: boolean;
   readonly works: number;
+  /** Ticks at which the controls must change exactly: one earlier or later and the next stop is missed. */
+  readonly exact: readonly number[];
   /** Played as it was found. */
   readonly path: readonly number[];
 }

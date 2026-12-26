@@ -7,6 +7,8 @@ export const HELP = `Finds the fastest way through a game, and the skips on it.
   --workers <n>   threads to use
   --seed <n>      another seed is another search (1)
   --safest        prefer runs that work more often
+  --organic       only runs that a person could play
+  --limits <file> JSON with what that person can do, see the README
   --fresh         do not go on from the last search
   --out <file>    where to keep everything (.possible/<game>.json)
   --plain         plain lines instead of the full screen

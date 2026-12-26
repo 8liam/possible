@@ -4,11 +4,12 @@ import makeTempting from '../../../examples/tempting.ts';
 import makeTowers from '../../../examples/towers.ts';
 import type { Controls, Problem } from '../game/game.types.ts';
 import { Worker } from '../play/worker.ts';
-import { replay, resultOf } from './run.ts';
+import { replay } from '../game/replay.ts';
+import { resultOf } from './run.ts';
 import { Search } from './search.ts';
 import type { SearchOptions } from './search.ts';
 
-function searchFor<Saved, C extends Controls>(problem: Problem<Saved, C>, ticks: number, options: SearchOptions = {}): Search<Saved, C> {
+function searchFor<C extends Controls>(problem: Problem<unknown, C>, ticks: number, options: SearchOptions = {}): Search<C> {
   const search = new Search(problem, options);
   const worker = new Worker(problem, search.setup);
   while (search.ticks < ticks) search.apply(worker.run(search.nextJob()));
@@ -19,13 +20,13 @@ function searchFor<Saved, C extends Controls>(problem: Problem<Saved, C>, ticks:
 const makeRuled = () => ({ ...makeTowers(), through: [{ min: [2, 6.6], max: [4, 9] }] as const });
 
 /** Lets it go on until the best run was measured. */
-function worksOf(search: Search<ReturnType<ReturnType<typeof makeBlocks>['game']['save']>, ReturnType<typeof makeBlocks>['game']['controls']>): number {
+function worksOf(search: Search<ReturnType<typeof makeBlocks>['game']['controls']>): number {
   const worker = new Worker(makeBlocks(), search.setup);
   while (search.best !== null && search.best.works === null) search.apply(worker.run(search.nextJob()));
   return search.best?.works ?? 0;
 }
 
-const namesOf = (search: Pick<Search<unknown, Controls>, 'skips'>) => search.skips.map(({ edge }) => `${edge.from.name} > ${edge.to.name}`);
+const namesOf = (search: Pick<Search<Controls>, 'skips'>) => search.skips.map(({ edge }) => `${edge.from.name} > ${edge.to.name}`);
 
 describe('Search', () => {
   it('finds the skip in the towers and what it leaves out', () => {

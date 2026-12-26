@@ -7,12 +7,15 @@ import { fileFor, readSaved } from '../lib/session/saved-file.ts';
 import { printLines, summary } from '../lib/terminal/lines.ts';
 import { showInTerminal } from '../lib/terminal/terminal.ts';
 import { HELP, SHOW, UNWATCHED } from './cli.config.ts';
+import { readLimits } from './read-limits.ts';
 
 const OPTIONS = {
   seconds: { type: 'string' },
   workers: { type: 'string' },
   seed: { type: 'string' },
   safest: { type: 'boolean', default: false },
+  organic: { type: 'boolean', default: false },
+  limits: { type: 'string' },
   fresh: { type: 'boolean', default: false },
   out: { type: 'string' },
   plain: { type: 'boolean', default: false },
@@ -54,9 +57,12 @@ async function main(): Promise<void> {
   const workers = numberFrom('workers', values.workers, true) ?? usualWorkers();
   const seconds = numberFrom('seconds', values.seconds, false) ?? (isWatched ? undefined : UNWATCHED);
   const seed = numberFrom('seed', values.seed, true);
-  const file = values.out ?? fileFor(first);
+  const isOrganic = values.organic || values.limits !== undefined;
+  // A run that no person can play is no good place to go on from.
+  const file = values.out ?? fileFor(first, isOrganic);
   const session = await Session.open(first, {
-    workers, file, isFresh: values.fresh, prefer: values.safest ? 'safest' : 'fastest',
+    workers, file, isFresh: values.fresh, ...(values.safest ? { prefer: 'safest' as const } : {}),
+    organic: values.limits === undefined ? values.organic : await readLimits(values.limits),
     ...(seconds === undefined ? {} : { seconds }),
     ...(seed === undefined ? {} : { seed }),
   });

@@ -3,6 +3,7 @@ import { loadGame } from '../crew/load-game.ts';
 import type { Controls, Problem } from '../game/game.types.ts';
 import { Describer } from '../report/describe.ts';
 import type { Report, Trail, Watched } from '../report/report.types.ts';
+import { Inquiry } from '../person/inquiry.ts';
 import { DEFAULTS } from '../search/search.config.ts';
 import { Search } from '../search/search.ts';
 import type { SearchOptions } from '../search/search.ts';
@@ -31,10 +32,14 @@ const now = (): number => performance.now() / 1000;
 /** One search in several threads, and the file that keeps what it finds. */
 export class Session implements Watched {
   readonly ended: Promise<void>;
-  private readonly search: Search<unknown, Controls>;
-  private readonly describer: Describer<unknown, Controls>;
-  private readonly crew: Crew<unknown, Controls>;
+  private readonly search: Search<Controls>;
+  private readonly describer: Describer<Controls>;
+  private readonly crew: Crew<Controls>;
   private readonly options: SessionOptions;
+  private readonly game: string;
+  /** Why a person does not get there. Null when anyone may play. */
+  private readonly inquiry: Inquiry<Controls> | null;
+  private asking: Crew<Controls> | null = null;
   private readonly before: Report | null;
   private readonly begun = now();
   private readonly history: { elapsed: number; tries: number; seconds: number }[];
@@ -45,6 +50,7 @@ export class Session implements Watched {
 
   private constructor(problem: Problem, game: string, options: SessionOptions, saved: SavedFile | null) {
     this.options = options;
+    this.game = game;
     this.search = new Search(problem, options);
     this.before = saved?.report ?? null;
     this.history = [...(this.before?.history ?? [])];
@@ -53,6 +59,7 @@ export class Session implements Watched {
       this.search.recall(saved.plans);
     }
     this.describer = new Describer(problem, this.search);
+    this.inquiry = this.search.person === null ? null : new Inquiry(problem, options, this.search);
     this.crew = new Crew(this.search, game, options.workers);
     this.ended = this.run();
   }
@@ -65,6 +72,16 @@ export class Session implements Watched {
 
   stop(): void {
     this.crew.stop();
+    this.asking?.stop();
+  }
+
+  /** One more thread looks for what stands in the way of a person, until one gets there. */
+  private async ask(inquiry: Inquiry<Controls>): Promise<void> {
+    for (let { current } = inquiry; current !== null && !this.isDone; { current } = inquiry) {
+      this.asking = new Crew(current, this.game, 1, () => inquiry.isStageOver);
+      await this.asking.ended;
+      if (inquiry.isStageOver) inquiry.advance();
+    }
   }
 
   trails(): readonly Trail[] {
@@ -88,6 +105,7 @@ export class Session implements Watched {
       workers: options.workers,
       seed: options.seed ?? DEFAULTS.seed,
       history: this.history,
+      verdict: this.inquiry?.verdict ?? null,
       before: { tries: before?.tries ?? 0, ticks: before?.ticks ?? 0 },
     });
   }
@@ -97,6 +115,8 @@ export class Session implements Watched {
     const saving = setInterval(() => void this.save(), SAVE_EVERY * 1000);
     const { seconds } = this.options;
     const ending = seconds === undefined ? undefined : setTimeout(() => this.stop(), seconds * 1000);
+    // A search that fails here fails in the crew too, which says so.
+    const asked = this.inquiry === null ? null : this.ask(this.inquiry);
     try {
       await this.crew.ended;
     } finally {
@@ -105,6 +125,8 @@ export class Session implements Watched {
       clearTimeout(ending);
       this.look();
       this.isDone = true;
+      this.asking?.stop();
+      await asked;
       await this.save();
     }
   }

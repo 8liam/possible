@@ -53,6 +53,11 @@ export function works(part: number | null): string {
   return part === null ? TEXT.notMeasured : percent(part);
 }
 
+/** How often something works, and whether a person must hit single ticks exactly for it. */
+export function worksExactly(part: number | null, exact: number): string {
+  return exact === 0 ? works(part) : `${works(part)}, ${plural(exact, TEXT.exactTick)}`;
+}
+
 export function plural(value: number, one: string, many = `${one}s`): string {
   return `${count(value)} ${value === 1 ? one : many}`;
 }

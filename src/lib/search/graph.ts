@@ -103,6 +103,8 @@ export interface Edge {
   times: number;
   /** Measured for the current plan, or null. */
   works: number | null;
+  /** Changes of controls that must come on one exact tick. Only counted when a person plays. */
+  exact: number;
   /** Its own path, once it was measured. */
   path: readonly number[];
   isWaiting: boolean;

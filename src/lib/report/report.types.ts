@@ -1,4 +1,6 @@
 import type { LevelBox, Up } from '../game/game.types.ts';
+import type { PersonLimits } from '../person/person.types.ts';
+import type { Move } from '../play/move.types.ts';
 
 /** x, y and z of many spots, one after the other. */
 export type Path = readonly number[];
@@ -39,6 +41,8 @@ export interface Skip {
   /** Seconds less than the fastest way without it. */
   readonly saves: number;
   readonly works: number | null;
+  /** Changes of controls that only work on one exact tick. Only counted for a person. */
+  readonly exact: number;
   readonly isOnBest: boolean;
   /** Why it looks like a bug in the level, like 'leaves the map'. */
   readonly marks: readonly string[];
@@ -60,6 +64,12 @@ export interface RunView {
   /** Places it touches, and the tick at which it does. */
   readonly stops: readonly { readonly place: number; readonly tick: number }[];
   readonly works: number | null;
+  /** What the game gets, to play the run again. With a person, that is what comes out of their hand. */
+  readonly inputs: readonly Move[];
+  /** Is it within every limit of a person? Checked on `inputs`. False when any input was allowed. */
+  readonly isOrganic: boolean;
+  /** Ticks at which the controls must change exactly, or the run is lost before the next place. Only looked for when a person plays. */
+  readonly exact: readonly number[];
 }
 
 /** failed: it died. worked: it got from one place to another. nothing: neither. */
@@ -102,6 +112,10 @@ export interface Report {
   readonly ticksPerSecond: number;
   readonly workers: number;
   readonly seed: number;
+  /** What a person can do, when only such runs count. Null when any input is allowed. */
+  readonly person: PersonLimits | null;
+  /** With a person: that the goal can be reached, but not by them, and the input that stands in the way. */
+  readonly verdict: string | null;
   /** What it works on now, and why. */
   readonly working: { readonly what: string; readonly why: string };
   readonly best: RunView | null;

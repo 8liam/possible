@@ -1,4 +1,5 @@
 import type { Random } from '../../utils/random.ts';
+import type { PersonLimits } from '../person/person.types.ts';
 
 /** x, y and z. Leave z out in a flat game. */
 export type Point = readonly [x: number, y: number, z?: number];
@@ -6,11 +7,29 @@ export type Point = readonly [x: number, y: number, z?: number];
 /** With the third number filled in. */
 export type Spot = readonly [x: number, y: number, z: number];
 
+/** How a mouse moves the view. */
+export interface MouseUnits {
+  /** Most units that it may move in one tick. */
+  readonly most: number;
+  /** Degrees that one unit turns the view. */
+  readonly degrees: number;
+  /** Units for one count of the mouse. It can only move by whole counts. */
+  readonly count?: number;
+}
+
+export type ControlKind<T = unknown> =
+  /** `rest` is what it is when nothing is held down. Undefined when there is no such value, like for a weapon. */
+  | { readonly is: 'keys'; readonly rest: T | undefined }
+  | { readonly is: 'stick' }
+  | ({ readonly is: 'mouse' } & MouseUnits);
+
 /**
  * Something the player can press or push. The search only sees numbers: `read`
  * turns one into what the game wants.
  */
 export interface Control<T = unknown> {
+  /** What the player has in hand. Only `--organic` makes a difference between them. */
+  readonly kind: ControlKind<T>;
   pick(random: Random): number;
   /** Something close to this number. */
   vary(value: number, random: Random): number;
@@ -95,4 +114,6 @@ export interface Problem<Saved = unknown, C extends Controls = Controls> {
   /** Hints: a way that leads to the goal. No run has to follow it. */
   readonly hints?: readonly Point[];
   readonly level?: Level;
+  /** What a person can do in this game, where that is not what is usual. For `--organic`. */
+  readonly person?: Partial<PersonLimits>;
 }

@@ -7,6 +7,8 @@ import type { ExploreJob, Job, JobResult, LinkJob, Measured, MeasureJob, ReplayJ
 import { Planner, cutPlan, ticksOf } from './plan.ts';
 import type { Plan } from './plan.ts';
 import { BREED, FOOTHOLDS, GROW, OFF, REACHED, TUNE } from './play.config.ts';
+import { asPerson } from '../person/person.ts';
+import type { Person } from '../person/person.ts';
 import { Player } from './player.ts';
 import type { Mark, Outcome, TryOptions } from './player.ts';
 
@@ -18,19 +20,25 @@ export interface WorkerSetup {
   readonly scale: Scale;
   /** Shortest and longest time to hold controls, in ticks. */
   readonly hold: readonly [number, number];
+  /** Who plays, when it has to be a person. */
+  readonly person: Person | null;
 }
 
 /**
  * Does jobs in its own copy of the game. A job says all there is to know, so
  * it gives the same result in any thread.
  */
-export class Worker<Saved, C extends Controls> {
-  private readonly player: Player<Saved, C>;
+export class Worker<C extends Controls> {
+  private readonly player: Player<unknown, C>;
   private readonly rate: number;
   private readonly hold: readonly [number, number];
+  /** Ticks that a person is off, about. Null when nobody has to be a person. */
+  private readonly timing: number | null;
 
-  constructor(problem: Problem<Saved, C>, { scale, hold }: WorkerSetup) {
-    this.player = new Player(problem, new Route(problem), scale, spotOf(problem.game.position()));
+  constructor(problem: Problem<unknown, C>, { scale, hold, person }: WorkerSetup) {
+    const played = person === null ? problem : asPerson(problem, person);
+    this.player = new Player(played, new Route(problem), scale, spotOf(problem.game.position()));
+    this.timing = person === null ? null : person.limits.timing * problem.game.rate;
     this.rate = problem.game.rate;
     this.hold = hold;
   }
@@ -84,7 +92,7 @@ export class Worker<Saved, C extends Controls> {
   private link(job: LinkJob, random: Random, planner: Planner, improviser: Improviser): Finished {
     const { player } = this;
     const { target, longest, best, topSpeed, budget } = job;
-    const opened = new Map<number, Saved | null>();
+    const opened = new Map<number, unknown>();
     const breeder = new Breeder(planner, random, job.starts.length, job.elites);
     const patience = Math.round(BREED.patience * this.rate);
     let refused = 0;
@@ -146,13 +154,13 @@ export class Worker<Saved, C extends Controls> {
   }
 
   /** The marks where a change may help: the window of the job, or just before the spot where the run is lost. */
-  private around(job: TuneJob, saved: Saved, { plan, score, lostAt }: Tuned, before: readonly Mark[]): Mark[] {
+  private around(job: TuneJob, saved: unknown, { plan, score, lostAt }: Tuned, before: readonly Mark[]): Mark[] {
     if (score < REACHED) return this.marksOf(job, saved, plan, job.from, job.to, before);
     return this.marksOf(job, saved, plan, Math.max(job.from, lostAt - job.back), lostAt, before);
   }
 
   /** The game at each move between two ticks. What comes before a change stays. */
-  private marksOf({ start }: TuneJob, saved: Saved, plan: Plan, from: number, to: number, before: readonly Mark[]): Mark[] {
+  private marksOf({ start }: TuneJob, saved: unknown, plan: Plan, from: number, to: number, before: readonly Mark[]): Mark[] {
     const list = before.slice(0, -1);
     const last = before.at(-1);
     this.player.play(start, saved, [...plan], { longest: to + 1, best: Infinity, topSpeed: 1, marks: { list, from, to }, ...(last === undefined ? {} : { from: last }) });
@@ -160,7 +168,7 @@ export class Worker<Saved, C extends Controls> {
   }
 
   /** `limit` is the score to beat. It does not play on when that can not happen any more. */
-  private judge(job: TuneJob, saved: Saved, plan: Plan, from: Mark, random: Random, limit: number): Tuned {
+  private judge(job: TuneJob, saved: unknown, plan: Plan, from: Mark, random: Random, limit: number): Tuned {
     const { player } = this;
     const { stride } = player;
     const { start, topSpeed, guide, plays } = job;
@@ -188,18 +196,53 @@ export class Worker<Saved, C extends Controls> {
   }
 
   /** Plays a plan a little off: the player is, or else the timing. */
-  private playOff(start: Start, saved: Saved, plan: Plan, options: TryOptions, random: Random): Outcome {
+  private playOff(start: Start, saved: unknown, plan: Plan, options: TryOptions, random: Random): Outcome {
     const off = [...plan];
-    if (!this.player.canNudge) {
-      const { stride } = this.player;
+    const { stride } = this.player;
+    if (this.timing !== null) {
+      // Each change of controls comes too early or too late, and the next one is meant for its own time again.
+      for (let at = stride; at < off.length; at += stride) {
+        const [before, after] = [off[at - stride] ?? 1, off[at] ?? 1];
+        const by = Math.min(after - 1, Math.max(1 - before, Math.round(random.normal(this.timing))));
+        off[at - stride] = before + by;
+        off[at] = after - by;
+      }
+    } else if (!this.player.canNudge) {
       const sure = random.whole(0, off.length / stride - 1) * stride;
       for (let at = 0; at < off.length; at += stride) {
         if (at === sure || random.chance(OFF.moves)) off[at] = Math.max(1, (off[at] ?? 1) + (random.chance(1 / 2) ? 1 : -1));
       }
     }
-    const last = off.length - this.player.stride;
+    const last = off.length - stride;
     off[last] = (off[last] ?? 0) + Math.round(OFF.late * this.rate);
     return this.player.play(start, saved, off, { ...options, nudge: random });
+  }
+
+  /** The changes of controls that can not come one tick earlier, and not one later either. */
+  private exactTicks(start: Start, saved: unknown, plan: Plan, stops: MeasureJob['stops'], topSpeed: number): number[] {
+    if (stops.length === 0) return [];
+    const { player } = this;
+    const { stride } = player;
+    const marks: Mark[] = [];
+    player.play(start, saved, [...plan], { longest: ticksOf(plan, stride), best: Infinity, topSpeed, marks: { list: marks, from: 0, to: Infinity } });
+    const late = Math.round(OFF.late * this.rate);
+    const exact: number[] = [];
+    for (const [index, mark] of marks.entries()) {
+      const next = marks[index + 1];
+      const stop = next === undefined ? undefined : stops.find(({ tick }) => tick > next.ticks);
+      if (next === undefined || stop === undefined) continue;
+      const [first, second] = [plan[mark.at] ?? 1, plan[next.at] ?? 1];
+      const works = [-1, 1].some((by) => {
+        if (first + by < 1 || second - by < 1) return false;
+        const off = [...plan];
+        off[mark.at] = first + by;
+        off[next.at] = second - by;
+        const target = { id: -1, name: stop.name, passed: 0, box: FAR, spots: [] };
+        return hasArrived(player.play(start, saved, off, { longest: stop.tick + late, best: Infinity, topSpeed, target, from: mark }));
+      });
+      if (!works) exact.push(next.ticks);
+    }
+    return exact;
   }
 
   private replay({ start, plans, topSpeed }: ReplayJob): Finished {
@@ -209,10 +252,10 @@ export class Worker<Saved, C extends Controls> {
     return NOTHING;
   }
 
-  private measure({ start, plan, place, plays, mostLost, topSpeed }: MeasureJob, random: Random): Finished {
+  private measure({ start, plan, place, plays, mostLost, stops, topSpeed }: MeasureJob, random: Random): Finished {
     const { player } = this;
     const saved = player.open(start);
-    if (saved === null) return { ...NOTHING, measured: { isTrue: false, works: 0, path: [] } };
+    if (saved === null) return { ...NOTHING, measured: { isTrue: false, works: 0, exact: [], path: [] } };
     const target = { id: -1, name: place, passed: 0, box: FAR, spots: [] };
     const longest = ticksOf(plan, player.stride);
     const options = { best: Infinity, topSpeed, target };
@@ -224,7 +267,7 @@ export class Worker<Saved, C extends Controls> {
     if (isTrue) {
       for (let count = 0; count < plays && count - works <= mostLost; count++) if (hasArrived(this.playOff(start, saved, plan, patient, random))) works++;
     }
-    const measured: Measured = { isTrue, works: plays === 0 ? Number(isTrue) : works / plays, path };
+    const measured: Measured = { isTrue, works: plays === 0 ? Number(isTrue) : works / plays, exact: isTrue ? this.exactTicks(start, saved, plan, stops, topSpeed) : [], path };
     return { ...NOTHING, measured };
   }
 }

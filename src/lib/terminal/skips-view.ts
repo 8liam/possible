@@ -1,6 +1,6 @@
 import type { PlaceView, Report, Skip } from '../report/report.types.ts';
 import { grow, growByPath, padded } from './camera.ts';
-import { runTime, works } from './format.ts';
+import { runTime, worksExactly } from './format.ts';
 import { skipsLayout } from './layout.ts';
 import { LevelMap, type LevelCache } from './map.ts';
 import { Pane, type Screen } from './screen.ts';
@@ -66,7 +66,7 @@ function drawDetails(pane: Pane, skip: Skip): void {
     ['leaves out', [skip.leavesOut.join(', '), 'text']],
     ['takes', [runTime(skip.seconds), 'text']],
     ['saves', [runTime(skip.saves), 'accent']],
-    ['works', [works(skip.works), skip.works === null ? 'dim' : 'text']],
+    ['works', [worksExactly(skip.works, skip.exact), skip.works === null ? 'dim' : 'text']],
     ['best run', [skip.isOnBest ? 'uses it' : 'does not use it', 'text']],
   ];
   skip.marks.forEach((mark, at) => rows.push([at === 0 ? 'maybe a bug' : '', [mark, 'warning']]));
