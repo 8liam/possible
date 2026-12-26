@@ -1,0 +1,41 @@
+{
+  "name": "@unsurf/possible",
+  "version": "0.1.0",
+  "description": "Is this jump possible? Give it a game and a goal. It tries thousands of times and shows you every try.",
+  "keywords": ["game", "gamedev", "search", "bot", "training", "go-explore", "tool-assisted", "speedrun", "level-design", "visualization"],
+  "license": "MIT",
+  "author": "unsurf",
+  "repository": { "type": "git", "url": "git+https://github.com/8liam/possible.git" },
+  "homepage": "https://github.com/8liam/possible#readme",
+  "bugs": "https://github.com/8liam/possible/issues",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./watch": { "types": "./dist/watch.d.ts", "import": "./dist/watch.js" },
+    "./watch.css": "./dist/watch.css"
+  },
+  "files": ["dist", "LICENSE", "README.md"],
+  "sideEffects": ["**/*.css"],
+  "scripts": {
+    "dev": "vite",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/lib/watch/watch.css dist/watch.css",
+    "build:examples": "vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "test": "vitest run",
+    "prepare": "npm run build"
+  },
+  "peerDependencies": { "three": ">=0.170" },
+  "peerDependenciesMeta": { "three": { "optional": true } },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "@unsurf/cs-movement": "^0.6.2",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
