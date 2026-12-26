@@ -64,6 +64,24 @@ describe('keys', () => {
   });
 });
 
+describe('a key that is not the last one', () => {
+  it('still has to rest before it is pressed again', () => {
+    const limits = { release: 0.3, pressesPerSecond: 100 };
+    const moves = give([...hold(10, { move: 'left' }), ...hold(8, { move: 'right' }), ...hold(40, { move: 'left' })], limits);
+    const left = ticksOf(moves, ({ move }) => move === 'left');
+    expect((left[10] ?? 0) - (left[9] ?? 0)).toBe(31);
+    expect(breaksOf(moves, limitsFor(limits))).toEqual([]);
+    const quick = [...hold(10, { move: 'left' }), ...hold(2, {}), ...hold(8, { move: 'right' }), ...hold(2, {}), ...hold(9, { move: 'left' })];
+    expect(breaksOf(quick, limitsFor(limits)).map(({ limit }) => limit)).toEqual(['release']);
+  });
+
+  it('may be anything at the start when there is no rest', () => {
+    const controls = { weapon: choice('sword', 'bow') };
+    const moves = [{ ticks: 1, input: { weapon: 'sword' } }, { ticks: 50, input: { weapon: 'bow' } }];
+    expect(findBreaks(controls, RATE, PERSON, moves)).toEqual([]);
+  });
+});
+
 describe('the mouse', () => {
   it('speeds up and slows down', () => {
     const turns = give([...hold(40, { yaw: 5 }), ...hold(40, {})], STEADY).map(({ yaw }) => yaw);
@@ -85,6 +103,17 @@ describe('the mouse', () => {
 
   it('gives whole counts, and only when the game says how big they are', () => {
     for (const { yaw } of give(wild(1, 100))) expect(yaw / COUNT).toBeCloseTo(Math.round(yaw / COUNT), 6);
+  });
+
+  it('gives whole counts at its top speed too', () => {
+    const controls = { yaw: mouse({ most: 10, degrees: 0.1, count: 3 }) };
+    const hand = new Hand(controls, RATE, PERSON);
+    let state = hand.rested(1);
+    for (let tick = 0; tick < 50; tick++) {
+      const moved = hand.move(state, { yaw: 10 });
+      state = moved.state;
+      expect(moved.input.yaw % 3).toBe(0);
+    }
   });
 
   it('trembles the same way for the same seed', () => {

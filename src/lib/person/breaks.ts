@@ -26,6 +26,7 @@ function keyBreaks(control: string, { rest }: Extract<ControlKind, { is: 'keys' 
   const pressed = new Map<unknown, number>();
   let now: unknown = rest;
   let last: unknown = rest;
+  const released = new Map<unknown, number>();
   let since = -Infinity;
   let tick = 0;
   const say = (limit: Limited, did: number): void => void breaks.push({ tick, limit, control, did, can: limits[limit] });
@@ -39,14 +40,18 @@ function keyBreaks(control: string, { rest }: Extract<ControlKind, { is: 'keys' 
       if (!isFirst && next !== rest) {
         const before = pressed.get(next);
         if (now !== rest && rest !== undefined && limits.swap > 0) say('swap', 0);
-        else if (rest !== undefined && next === last && lasted < ticksFor(limits.release, rate)) say('release', lasted / rate);
         else if (rest !== undefined && next !== last && lasted < ticksFor(limits.swap, rate)) say('swap', lasted / rate);
+        const up = tick - (released.get(next) ?? -Infinity);
+        if (rest !== undefined && up < ticksFor(limits.release, rate)) say('release', up / rate);
         if (before !== undefined && tick - before < ticksFor(1 / limits.pressesPerSecond, rate)) say('pressesPerSecond', rate / (tick - before));
         pressed.set(next, tick);
       }
-      if (now !== rest) last = now;
+      if (now !== rest) {
+        last = now;
+        released.set(now, tick);
+      }
       now = next;
-      since = tick;
+      since = isFirst ? -Infinity : tick;
     }
     tick += ticks;
   }

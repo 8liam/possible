@@ -11,8 +11,9 @@ interface Finger {
   readonly since: number;
   /** The last key that was down, for the time it takes to swap. */
   readonly last: unknown;
-  /** When each key was pressed last. */
+  /** When each key was pressed and let go of last. */
   readonly pressed: Readonly<Record<string, number>>;
+  readonly released: Readonly<Record<string, number>>;
 }
 
 /** What a hand carries from one tick to the next. Plain data: it is saved with the game. */
@@ -87,7 +88,7 @@ export class Hand<C extends Controls> {
     const still = this.axes.map(() => 0);
     return {
       tick: 0, seed, gain: 1, wish: still, since: -Infinity, speed: still, push: still, rest: still,
-      fingers: this.keys.map(({ rest }) => (rest === undefined ? null : { now: rest, since: -Infinity, last: rest, pressed: {} })),
+      fingers: this.keys.map(({ rest }) => (rest === undefined ? null : { now: rest, since: -Infinity, last: rest, pressed: {}, released: {} })),
     };
   }
 
@@ -112,17 +113,18 @@ export class Hand<C extends Controls> {
 
   private press({ rest }: Key, finger: Finger | null, wish: unknown, tick: number): Finger {
     // The first tick of something without a rest, like a weapon in hand.
-    if (finger === null) return { now: wish, since: -Infinity, last: wish, pressed: {} };
+    if (finger === null) return { now: wish, since: -Infinity, last: wish, pressed: {}, released: {} };
     const { now, since, last, pressed } = finger;
     if (wish === now) return finger;
     const { ticks } = this;
     const isDown = now !== rest;
     if (isDown && tick - since < ticks.press) return finger;
-    if (rest !== undefined && isDown && (wish === rest || ticks.swap > 0)) return { now: rest, since: tick, last: now, pressed };
+    const released = isDown ? { ...finger.released, [String(now)]: tick } : finger.released;
+    if (rest !== undefined && isDown && (wish === rest || ticks.swap > 0)) return { now: rest, since: tick, last: now, pressed, released };
     const key = String(wish);
-    if (rest !== undefined && tick - since < (wish === last ? ticks.release : ticks.swap)) return finger;
+    if (rest !== undefined && ((wish !== last && tick - since < ticks.swap) || tick - (released[key] ?? -Infinity) < ticks.release)) return finger;
     if (tick - (pressed[key] ?? -Infinity) < ticks.between) return finger;
-    return { now: wish, since: tick, last: now, pressed: { ...pressed, [key]: tick } };
+    return { now: wish, since: tick, last: now, pressed: { ...pressed, [key]: tick }, released };
   }
 
   private sweep(state: HandState, asked: InputOf<C>, input: Record<string, unknown>): HandState {
@@ -146,7 +148,8 @@ export class Hand<C extends Controls> {
       const shaken = (now[axis] ?? 0) / rate + this.shake(state.seed, axis, state.tick + 1) - this.shake(state.seed, axis, state.tick);
       const units = shaken / degrees + (state.rest[axis] ?? 0);
       const whole = count === undefined ? units : Math.round(units / count) * count;
-      const given = Math.min(most, Math.max(-most, whole));
+      const furthest = count === undefined ? most : Math.floor(most / count + ROUNDING) * count;
+      const given = Math.min(furthest, Math.max(-furthest, whole));
       input[name] = given;
       return count === undefined ? 0 : units - whole;
     });
