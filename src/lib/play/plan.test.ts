@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Random } from '../../utils/random.ts';
-import { button, range } from '../game/controls.ts';
+import { Hands, button, choice, range, skill } from '../game/controls.ts';
 import { Planner, cutPlan, dropPlan, joinPlans, ticksOf } from './plan.ts';
 
 const STRIDE = 3;
@@ -16,7 +16,7 @@ describe('plans', () => {
 
 describe('Planner', () => {
   const random = new Random(1);
-  const planner = new Planner([button(), range(-1, 1)], random, [2, 40]);
+  const planner = new Planner(new Hands({ controls: { jump: button(), turn: range(-1, 1) } }), random, [2, 40]);
 
   it('keeps to what a player can do', () => {
     for (let count = 0; count < 500; count++) {
@@ -39,5 +39,40 @@ describe('Planner', () => {
     expect(blended?.[0]).toBeGreaterThan(10);
     expect(blended?.[2]).toBeGreaterThan(0);
     expect(planner.blend(PLAN, PLAN, [1, 0, 0])).toBeNull();
+  });
+});
+
+describe('plans with skills', () => {
+  const hands = new Hands({ controls: { jump: button() }, skills: { wait: skill({}, () => null), go: skill({ to: range(0, 9), side: choice('left', 'right') }, () => ({ jump: true })) } });
+  const { stride } = hands;
+  /** Bare controls, a skill that went on until it was over, and one for a set time. */
+  const plan = [10, 1, 0, 0, 0, -20, 0, 2, 4.5, 1, 5, 0, 2, 4.5, 0];
+
+  it('count the ticks of a skill that ended by itself', () => {
+    expect(ticksOf(plan, stride)).toBe(35);
+  });
+
+  it('are the same after a cut and a join, and only the end of a skill waits for it to be over', () => {
+    for (let at = 0; at <= 35; at++) expect(joinPlans([cutPlan(plan, stride, at), dropPlan(plan, stride, at)], stride)).toEqual(plan);
+    expect(cutPlan(plan, stride, 15).at(-stride)).toBe(5);
+    expect(dropPlan(plan, stride, 15)[0]).toBe(-15);
+  });
+
+  it('leave out a skill that could not be done', () => {
+    expect(cutPlan([0, 0, 1, 0, 0, ...plan], stride, 35)).toEqual(plan);
+  });
+
+  it('only change what the skill of a move can be told', () => {
+    const planner = new Planner(hands, new Random(1), [2, 40]);
+    for (let count = 0; count < 500; count++) {
+      const varied = planner.vary(plan);
+      planner.addVaried(varied);
+      for (let at = 0; at < varied.length; at += stride) {
+        const which = hands.skillOf(varied, at);
+        expect(varied[at]).not.toBe(0);
+        if (which !== 0) expect(varied[at + 1]).toBe(0);
+        if (which !== 2) expect(varied.slice(at + 3, at + 5)).toEqual([0, 0]);
+      }
+    }
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import makeLowCeiling from '../../../examples/low-ceiling.ts';
 import { makeLongJump } from '../../../examples/long-jump/long-jump.ts';
 import makeTowers from '../../../examples/towers.ts';
-import { button, mouse } from '../game/controls.ts';
+import { button, mouse, skill } from '../game/controls.ts';
 import { replay } from '../game/replay.ts';
 import { search } from '../search/run.ts';
 import { findBreaks } from './breaks.ts';
@@ -26,6 +26,34 @@ describe('an organic search', () => {
     expect(first.found).toBe(true);
     expect(findBreaks(game.controls, game.rate, PERSON, first.moves)).toEqual([]);
     expect(search(makeLongJump(180), OPTIONS)).toEqual(first);
+  });
+
+  it('puts the skills of a game through the hand as well', () => {
+    let state = { x: 0, isDown: false };
+    const make = (hasSkill: boolean) => ({
+      game: {
+        rate: 100,
+        controls: { step: button() },
+        // Only a new press moves the player, and this one asks for it on every other tick.
+        ...(hasSkill ? { skills: { hurry: skill({}, () => ({ step: !state.isDown })) } } : {}),
+        save: () => ({ ...state }),
+        load: (saved: typeof state) => {
+          state = { ...saved };
+        },
+        step: ({ step }: { readonly step: boolean }) => {
+          state = { x: state.x + (step && !state.isDown ? 0.1 : 0), isDown: step };
+        },
+        position: () => [state.x, 0] as const,
+        touching: () => 'floor',
+      },
+      goal: { min: [2, -1], max: [9, 1] } as const,
+    });
+    const problem = make(true);
+    const { found, moves } = search(problem, { organic: true, tries: 3000 });
+    expect(found).toBe(true);
+    expect(findBreaks(problem.game.controls, problem.game.rate, PERSON, moves)).toEqual([]);
+    state = { x: 0, isDown: false };
+    expect(replay(make(false), moves)).toBe(true);
   });
 
   it('says so when it is the tremor of a hand that stands in the way', () => {

@@ -1,6 +1,6 @@
 import type { Random } from '../../utils/random.ts';
 import type { Elite, Mechanic } from './job.types.ts';
-import { cutPlan, dropPlan, joinPlans } from './plan.ts';
+import { cutPlan, dropPlan, joinPlans, ticksOf } from './plan.ts';
 import type { Plan, Planner } from './plan.ts';
 import { BREED, GROW } from './play.config.ts';
 import type { Grower } from './player.ts';
@@ -115,7 +115,5 @@ export class Breeder {
 }
 
 function cutAt(plan: Plan, stride: number, random: Random): number {
-  let ticks = 0;
-  for (let at = 0; at < plan.length; at += stride) ticks += plan[at] ?? 0;
-  return random.whole(0, ticks);
+  return random.whole(0, ticksOf(plan, stride));
 }

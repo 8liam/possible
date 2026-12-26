@@ -50,7 +50,7 @@ export class Worker<C extends Controls> {
   }
 
   private work(job: Job, random: Random): Finished {
-    const planner = new Planner(this.player.hands.list, random, this.hold);
+    const planner = new Planner(this.player.hands, random, this.hold);
     const improviser = new Improviser(planner, random, job.mechanics);
     switch (job.kind) {
       case 'explore':
@@ -175,8 +175,9 @@ export class Worker<C extends Controls> {
     // Holds the last move a little longer, for a run that got shorter.
     const coasting = [...plan];
     const last = coasting.length - stride;
-    coasting[last] = (coasting[last] ?? 0) + Math.round(TUNE.coast * this.rate);
-    const longest = ticksOf(coasting, stride);
+    const coast = Math.round(TUNE.coast * this.rate);
+    const longest = ticksOf(coasting, stride) + coast;
+    if ((coasting[last] ?? 0) > 0) coasting[last] = (coasting[last] ?? 0) + coast;
     // A tick more than the best may turn out sturdier, but never faster.
     const best = plays > 0 ? Infinity : job.best + 1;
     const { isAtGoal, ticks, part, along } = player.play(start, saved, coasting, { longest, best, topSpeed, guide, from });
@@ -203,6 +204,8 @@ export class Worker<C extends Controls> {
       // Each change of controls comes too early or too late, and the next one is meant for its own time again.
       for (let at = stride; at < off.length; at += stride) {
         const [before, after] = [off[at - stride] ?? 1, off[at] ?? 1];
+        // A skill ends when it is over, whatever the clock says.
+        if (before < 1 || after < 1) continue;
         const by = Math.min(after - 1, Math.max(1 - before, Math.round(random.normal(this.timing))));
         off[at - stride] = before + by;
         off[at] = after - by;
@@ -210,11 +213,11 @@ export class Worker<C extends Controls> {
     } else if (!this.player.canNudge) {
       const sure = random.whole(0, off.length / stride - 1) * stride;
       for (let at = 0; at < off.length; at += stride) {
-        if (at === sure || random.chance(OFF.moves)) off[at] = Math.max(1, (off[at] ?? 1) + (random.chance(1 / 2) ? 1 : -1));
+        if ((off[at] ?? 1) > 0 && (at === sure || random.chance(OFF.moves))) off[at] = Math.max(1, (off[at] ?? 1) + (random.chance(1 / 2) ? 1 : -1));
       }
     }
     const last = off.length - stride;
-    off[last] = (off[last] ?? 0) + Math.round(OFF.late * this.rate);
+    if ((off[last] ?? 0) > 0) off[last] = (off[last] ?? 0) + Math.round(OFF.late * this.rate);
     return this.player.play(start, saved, off, { ...options, nudge: random });
   }
 
@@ -232,6 +235,7 @@ export class Worker<C extends Controls> {
       const stop = next === undefined ? undefined : stops.find(({ tick }) => tick > next.ticks);
       if (next === undefined || stop === undefined) continue;
       const [first, second] = [plan[mark.at] ?? 1, plan[next.at] ?? 1];
+      if (first < 1 || second < 1) continue;
       const works = [-1, 1].some((by) => {
         if (first + by < 1 || second - by < 1) return false;
         const off = [...plan];

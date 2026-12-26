@@ -9,7 +9,7 @@ import type { Arrival, Guide, JobResult, Lesson, Miss, Scale, Sighting, Start, T
 import type { Footholds } from './footholds.ts';
 import { cutPlan } from './plan.ts';
 import type { Plan } from './plan.ts';
-import { CONTEXTS, FOOTHOLDS, GAINS, GOAL, KEY, NOT_GOAL, PACES, PLAYER, TRAILS } from './play.config.ts';
+import { CONTEXTS, FOOTHOLDS, GAINS, GOAL, KEY, NOT_GOAL, PACES, PLAYER, SKILLS, TRAILS } from './play.config.ts';
 
 /** What the player touches. Only the search itself may say that it is the goal. */
 export function touchedIn(game: Pick<Game, 'touching'>): string | null {
@@ -145,8 +145,8 @@ export class Player<Saved, C extends Controls> {
     this.route = route;
     this.scale = scale;
     this.origin = origin;
-    this.hands = new Hands(game.controls);
-    this.stride = this.hands.list.length + 1;
+    this.hands = new Hands(game);
+    this.stride = this.hands.stride;
     this.look = Math.max(1, Math.round(PLAYER.look * game.rate));
     this.landing = Math.max(1, Math.round(PLAYER.landing * game.rate));
     this.side = scale.upAxis === 0 ? 1 : 0;
@@ -215,9 +215,14 @@ export class Player<Saved, C extends Controls> {
   /** Plays a plan and looks at nothing. */
   private hold(plan: Plan): void {
     for (let at = 0; at < plan.length; at += this.stride) {
-      const input = this.hands.read(plan, at + 1);
-      const held = plan[at] ?? 0;
-      for (let tick = 0; tick < held; tick++) this.game.step(input);
+      const next = this.hands.hold(plan, at);
+      const held = Math.abs(plan[at] ?? 0);
+      for (let tick = 0; tick < held; tick++) {
+        const input = next();
+        // It went another way than the last time. open() sees that.
+        if (input === null) break;
+        this.game.step(input);
+      }
       this.ticks += held;
     }
   }
@@ -265,6 +270,7 @@ export class Player<Saved, C extends Controls> {
     const near = targets.map(() => Infinity);
     const nearTicks = targets.map(() => 0);
     let at = from?.at ?? 0;
+    let refused = 0;
 
     trying: for (;;) {
       if (at >= plan.length) {
@@ -274,14 +280,23 @@ export class Player<Saved, C extends Controls> {
       if (marks !== undefined && ticks >= marks.from && ticks <= marks.to) {
         marks.list.push({ saved: game.save(), at, ticks, passed, last, lastPassed, lastTick });
       }
-      const input = this.hands.read(plan, at + 1);
-      const held = plan[at] ?? 1;
+      const next = this.hands.hold(plan, at);
+      const planned = plan[at] ?? 1;
+      const held = planned < 0 ? Infinity : planned;
       const context = contextOf(this.kindOf(touch, vertical, ticks - touchedAt), speed, scale);
       const [fromX, fromY, fromZ, fromSpeed, fromTicks] = [x, y, z, speed, ticks];
       for (let tick = 0; tick < held; tick++) {
         if (ticks >= longest) break trying;
+        const input = next();
+        if (input === null) {
+          // What comes next goes on from here, so the plan says how long it was this time.
+          plan[at] = planned < 0 ? -tick : tick;
+          break;
+        }
         game.step(input);
         ticks++;
+        // When the try ends now, the skill was cut short after so many ticks.
+        if (planned < 0) plan[at] = tick + 1;
         beforeX = x;
         beforeY = y;
         beforeZ = z;
@@ -357,6 +372,13 @@ export class Player<Saved, C extends Controls> {
         }
         if (ticks - missTicks > patience) break trying;
       }
+      if (ticks === fromTicks) {
+        refused++;
+        if (refused > SKILLS.refused) break;
+        at += stride;
+        continue;
+      }
+      refused = 0;
       speed = this.speedNow();
       const rise = (upAxis === 1 ? y - fromY : upAxis === 2 ? z - fromZ : x - fromX) * upSign;
       taught.push({

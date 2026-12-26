@@ -44,6 +44,22 @@ export type Controls = Readonly<Record<string, Control>>;
 export type InputOf<C extends Controls> = { readonly [K in keyof C]: C[K] extends Control<infer T> ? T : never };
 
 /**
+ * Something that takes more than holding keys, like riding a slope or turning
+ * toward a ledge. The search says how to do it, and the skill picks the
+ * controls for each tick.
+ */
+export interface Skill<Input = unknown, How extends Controls = Controls> {
+  /** What the search may choose, like a side or a distance. */
+  readonly how: How;
+  /**
+   * The controls for the next tick, or null when it is over or can not be done
+   * now. It may only depend on `how` and on the game at this moment: a skill is
+   * cut in two and put together again, and must do the same then.
+   */
+  play(how: InputOf<How>): Input | null;
+}
+
+/**
  * Your game, seen from outside. The search saves a moment, tries something,
  * and goes back to that moment, many thousands of times.
  */
@@ -51,6 +67,8 @@ export interface Game<Saved = unknown, C extends Controls = Controls> {
   /** Ticks in a second. */
   readonly rate: number;
   readonly controls: C;
+  /** Made with `skill`. The search uses them next to the bare controls. */
+  readonly skills?: Readonly<Record<string, Skill<InputOf<C>>>>;
   /**
    * Everything that matters for what happens next, as plain data: it is sent to
    * other threads. It must not change when the game goes on.

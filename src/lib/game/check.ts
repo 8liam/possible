@@ -1,5 +1,6 @@
 import { Random } from '../../utils/random.ts';
 import { spotOf } from './areas.ts';
+import { Planner } from '../play/plan.ts';
 import { Hands } from './controls.ts';
 import type { Controls, Game } from './game.types.ts';
 
@@ -16,18 +17,25 @@ export function checkGame<Saved, C extends Controls>(game: Game<Saved, C>, seed:
   const start = game.save();
   const copy = copyOf(start);
   const random = new Random(seed);
-  const hands = new Hands(game.controls);
+  const hands = new Hands(game);
+  const planner = new Planner(hands, random, [1, 1]);
   const moves: number[][] = [];
   const first: string[] = [];
+  const step = (held: readonly number[]): void => {
+    // Where a skill can not be done, the bare controls are at rest.
+    game.step(hands.hold(held, 0)() ?? hands.read(held, 1));
+  };
   for (let tick = 0; tick < ticks && (game.failure?.() ?? null) === null; tick++) {
-    const held = tick % HELD === 0 ? hands.list.map((control) => control.pick(random)) : (moves.at(-1) ?? []);
+    const isNew = tick % HELD === 0 || moves.length === 0;
+    const held: number[] = isNew ? [] : (moves.at(-1) ?? []);
+    if (isNew) planner.addFresh(held);
     moves.push(held);
-    game.step(hands.read(held, 0));
+    step(held);
     first.push(spotOf(game.position()).join());
   }
   game.load(copy);
   for (const [tick, held] of moves.entries()) {
-    game.step(hands.read(held, 0));
+    step(held);
     const again = spotOf(game.position()).join();
     if (again === first[tick]) continue;
     game.load(start);

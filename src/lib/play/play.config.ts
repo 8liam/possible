@@ -19,6 +19,19 @@ export const VARY = {
   blend: [0.3, 0.9],
 } as const;
 
+/** Moves that the game does by itself, in games that have some. */
+export const SKILLS = {
+  /** How often a new move holds bare controls instead. */
+  bare: 0.2,
+  /** How often a skill goes on until it is over, and how often one that did that is cut short. */
+  whole: 0.6,
+  sooner: 0.3,
+  /** How often a move is replaced by a new one instead of being changed. */
+  other: 0.3,
+  /** Skills in a row that can not be done before a try gives up. */
+  refused: 24,
+} as const;
+
 /** The name of the last place on every run. */
 export const GOAL = 'goal';
 /** What a place is called when the game gives it that name too. Touching it is not the goal. */

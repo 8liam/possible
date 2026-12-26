@@ -1,21 +1,19 @@
 import type { Random } from '../../utils/random.ts';
+import type { Hands } from '../game/controls.ts';
 import type { Control } from '../game/game.types.ts';
-import { VARY } from './play.config.ts';
+import { SKILLS, VARY } from './play.config.ts';
 
 /**
  * Moves, one after the other: the ticks to hold it, then a number for each
  * control. One flat list is quick to copy, to send and to do sums with.
+ * Ticks below zero are a skill that goes on until it is over by itself. The
+ * number says how long that took the last time.
  */
 export type Plan = readonly number[];
 
-/** Numbers that each move takes. */
-export function strideOf(controls: readonly Control[]): number {
-  return controls.length + 1;
-}
-
 export function ticksOf(plan: Plan, stride: number): number {
   let ticks = 0;
-  for (let at = 0; at < plan.length; at += stride) ticks += plan[at] ?? 0;
+  for (let at = 0; at < plan.length; at += stride) ticks += Math.abs(plan[at] ?? 0);
   return ticks;
 }
 
@@ -24,10 +22,13 @@ export function cutPlan(plan: Plan, stride: number, ticks: number): number[] {
   const cut: number[] = [];
   let left = ticks;
   for (let at = 0; at < plan.length && left > 0; at += stride) {
-    const held = Math.min(left, plan[at] ?? 0);
-    cut.push(held);
+    const held = plan[at] ?? 0;
+    // A skill that could not be done here did nothing.
+    if (held === 0) continue;
+    const length = Math.abs(held);
+    cut.push(length > left ? left : held);
     for (let index = 1; index < stride; index++) cut.push(plan[at + index] ?? 0);
-    left -= held;
+    left -= length;
   }
   return cut;
 }
@@ -38,11 +39,12 @@ export function dropPlan(plan: Plan, stride: number, ticks: number): number[] {
   let left = ticks;
   for (let at = 0; at < plan.length; at += stride) {
     const held = plan[at] ?? 0;
-    if (left >= held) {
-      left -= held;
+    const length = Math.abs(held);
+    if (left >= length) {
+      left -= length;
       continue;
     }
-    rest.push(held - left);
+    rest.push((length - left) * Math.sign(held));
     left = 0;
     for (let index = 1; index < stride; index++) rest.push(plan[at + index] ?? 0);
   }
@@ -55,9 +57,11 @@ export function joinPlans(plans: readonly Plan[], stride: number): number[] {
   for (const plan of plans) {
     for (let at = 0; at < plan.length; at += stride) {
       const last = joined.length - stride;
-      let isSame = last >= 0;
+      // One that ended by itself can not go on.
+      let isSame = last >= 0 && (joined[last] ?? 0) > 0;
       for (let index = 1; isSame && index < stride; index++) isSame = joined[last + index] === plan[at + index];
-      if (isSame) joined[last] = (joined[last] ?? 0) + (plan[at] ?? 0);
+      const held = plan[at] ?? 0;
+      if (isSame) joined[last] = held < 0 ? held - (joined[last] ?? 0) : held + (joined[last] ?? 0);
       else for (let index = 0; index < stride; index++) joined.push(plan[at + index] ?? 0);
     }
   }
@@ -67,15 +71,15 @@ export function joinPlans(plans: readonly Plan[], stride: number): number[] {
 /** Changes plans. All of its ways to do that keep to what the player can do. */
 export class Planner {
   readonly stride: number;
-  private readonly controls: readonly Control[];
+  private readonly hands: Hands;
   private readonly random: Random;
   private readonly shortest: number;
   private readonly longest: number;
 
-  constructor(controls: readonly Control[], random: Random, hold: readonly [number, number]) {
-    this.controls = controls;
+  constructor(hands: Hands, random: Random, hold: readonly [number, number]) {
+    this.hands = hands;
     this.random = random;
-    this.stride = strideOf(controls);
+    this.stride = hands.stride;
     [this.shortest, this.longest] = hold;
   }
 
@@ -86,28 +90,45 @@ export class Planner {
 
   /** One new move at the end. */
   addFresh(plan: number[]): void {
-    plan.push(this.ticks());
-    for (const control of this.controls) plan.push(control.pick(this.random));
+    const { random, hands } = this;
+    const { skills } = hands;
+    const skill = skills.length === 0 || random.chance(SKILLS.bare) ? 0 : random.whole(1, skills.length);
+    const ticks = this.ticks();
+    plan.push(skill > 0 && random.chance(SKILLS.whole) ? -ticks : ticks);
+    for (const [index, control] of hands.list.entries()) {
+      if (index === hands.skillAt) plan.push(skill);
+      else plan.push(hands.owners[index] === skill ? control.pick(random) : 0);
+    }
   }
 
   /** The last move again with some of its controls changed. */
   addVaried(plan: number[]): void {
-    const from = plan.length - this.stride;
-    if (from < 0) {
+    const { random, hands, stride } = this;
+    const from = plan.length - stride;
+    if (from < 0 || (hands.skills.length > 0 && random.chance(SKILLS.other))) {
       this.addFresh(plan);
       return;
     }
-    const sure = this.random.whole(1, this.controls.length);
-    plan.push(this.ticks());
-    for (const [index, control] of this.controls.entries()) {
+    const skill = hands.skillOf(plan, from);
+    const count = hands.countOf(skill);
+    const sure = random.whole(1, Math.max(1, count));
+    const ticks = this.ticks();
+    plan.push((plan[from] ?? 0) < 0 ? -ticks : ticks);
+    let seen = 0;
+    for (const [index, control] of hands.list.entries()) {
       const value = plan[from + 1 + index] ?? 0;
-      plan.push(index + 1 === sure || this.random.chance(VARY.others) ? control.vary(value, this.random) : value);
+      if (hands.owners[index] !== skill) {
+        plan.push(value);
+        continue;
+      }
+      seen++;
+      plan.push(seen === sure || random.chance(VARY.others) ? control.vary(value, random) : value);
     }
   }
 
   /** The moves from `first` up to `last` with small or large changes, and the others as they are. */
   vary(plan: Plan, first = 0, last = plan.length / this.stride): number[] {
-    const { random, stride } = this;
+    const { random, stride, hands } = this;
     const size = VARY.smallest * (VARY.largest / VARY.smallest) ** random.next();
     const count = Math.max(1, last - first);
     // About two changes, whatever the length.
@@ -121,11 +142,16 @@ export class Planner {
       if (move === dropped) continue;
       const at = move * stride;
       const isInside = move >= first && move < last;
+      if (isInside && hands.skills.length > 0 && random.chance(often * SKILLS.other)) {
+        this.addFresh(varied);
+        continue;
+      }
+      const skill = hands.skillOf(plan, at);
       if (isInside && random.chance(often * VARY.ticks)) varied.push(this.stretch(plan[at] ?? 1, size));
       else varied.push(plan[at] ?? 1);
-      for (const [index, control] of this.controls.entries()) {
+      for (const [index, control] of hands.list.entries()) {
         const value = plan[at + 1 + index] ?? 0;
-        varied.push(isInside && random.chance(often * VARY.values) ? this.push(control, value, size) : value);
+        varied.push(isInside && hands.owners[index] === skill && random.chance(often * VARY.values) ? this.push(control, value, size) : value);
       }
     }
     if (added * stride >= plan.length) this.addFresh(varied);
@@ -135,25 +161,32 @@ export class Planner {
   /** The first plan, moved by the difference between two others. Null when their moves do not match. */
   blend(base: Plan, a: Plan, b: Plan): number[] | null {
     if (base.length !== a.length || base.length !== b.length) return null;
-    const { stride, random } = this;
+    const { stride, random, hands } = this;
     const by = random.between(...VARY.blend);
     const blended: number[] = [];
     for (let at = 0; at < base.length; at += stride) {
+      const skill = hands.skillOf(base, at);
+      if (hands.skillOf(a, at) !== skill || hands.skillOf(b, at) !== skill) return null;
       const [held = 1, heldA = 1, heldB = 1] = [base[at], a[at], b[at]];
-      const ticks = held + by * (heldA - heldB);
-      blended.push(Math.max(1, Math.round(ticks + random.between(-0.5, 0.5))));
-      for (const [index, control] of this.controls.entries()) {
+      const ticks = Math.abs(held) + by * (Math.abs(heldA) - Math.abs(heldB));
+      const whole = Math.max(1, Math.round(ticks + random.between(-0.5, 0.5)));
+      blended.push(held < 0 ? -whole : whole);
+      for (const [index, control] of hands.list.entries()) {
         const spot = at + 1 + index;
         const [value = 0, one = 0, two = 0] = [base[spot], a[spot], b[spot]];
-        if (control.isSmooth) blended.push(control.fit(value + by * (one - two)));
+        if (hands.owners[index] !== skill) blended.push(value);
+        else if (control.isSmooth) blended.push(control.fit(value + by * (one - two)));
         else blended.push(one !== two && random.chance(by) ? one : value);
       }
     }
     return blended;
   }
 
-  private stretch(ticks: number, size: number): number {
+  private stretch(held: number, size: number): number {
     const { random } = this;
+    const ticks = Math.abs(held);
+    // It ends when it is over, so its length says nothing. Now and then it ends sooner.
+    if (held < 0 && !random.chance(SKILLS.sooner)) return held;
     const by = random.normal(Math.max(1, ticks * size));
     // A change of nothing is a try for nothing.
     const whole = Math.round(by);

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { replay, search } from '../src/index.ts';
 import makeLongCourse from './long-course.ts';
 import { makeLongJump } from './long-jump/long-jump.ts';
+import { makeSurf } from './surf/surf.ts';
 
 describe('examples', () => {
   it('gets to the end of the long course', () => {
@@ -18,5 +19,16 @@ describe('examples', () => {
 
   it('does not jump over 300 units', () => {
     expect(search(makeLongJump(300), { tries: 10_000 }).found).toBe(false);
+  });
+
+  it('surfs with the skills of the game, and gives plain controls for it', () => {
+    const { found, moves } = search(makeSurf(), { tries: 60_000, seed: 2 });
+    expect(found).toBe(true);
+    // Whoever plays the run again does not need the skills.
+    expect(replay(makeSurf(false), moves)).toBe(true);
+  });
+
+  it('does not get down the ramps without them in the same number of tries', () => {
+    expect(search(makeSurf(false), { tries: 60_000, seed: 2 }).found).toBe(false);
   });
 });
