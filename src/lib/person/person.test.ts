@@ -32,7 +32,7 @@ describe('an organic search', () => {
     expect(search(problem, { tries: 40_000 }).found).toBe(true);
     const { found, verdict } = search(problem, { organic: true, tries: 150_000 });
     expect(found).toBe(false);
-    expect(verdict).toMatch(/^Possible, but not for a person: jump held for 0\.0\d+ s at .* s, a person can do 0\.056\.$/u);
+    expect(verdict).toMatch(/^Possible, but not for a person: jump held 0\.0\d+ s at .* s \(limit 0\.056\)\.$/u);
     // With quicker fingers it is possible.
     expect(search(problem, { organic: { press: 0.015 }, tries: 150_000 }).found).toBe(true);
   });

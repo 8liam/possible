@@ -81,5 +81,5 @@ export function describeBreak({ limit, control, did, can, tick }: Break, rate: n
   const { did: verb, unit } = NAMES[limit];
   const digits = limit === 'turnSpeed' || limit === 'turnPush' ? 0 : limit === 'pressesPerSecond' ? 1 : 3;
   const show = (value: number): string => value.toLocaleString('en', { maximumFractionDigits: digits });
-  return `${control} ${verb} ${show(did)} ${unit} at ${(tick / rate).toFixed(2)} s, a person can do ${show(can)}`;
+  return `${control} ${verb} ${show(did)} ${unit} at ${(tick / rate).toFixed(2)} s (limit ${show(can)})`;
 }
