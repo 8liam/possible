@@ -13,9 +13,9 @@ export function measureGame<Saved, C extends Controls>({ game, level }: Problem<
   const { rate } = game;
   const [upAxis, upSign] = UPS[level?.up ?? 'y'];
   const random = new Random(seed);
-  const hands = new Hands(game.controls);
-  const planner = new Planner(hands.list, random, [1, DEFAULTS.hold[1] * rate]);
-  const stride = hands.list.length + 1;
+  const hands = new Hands(game);
+  const planner = new Planner(hands, random, [1, DEFAULTS.hold[1] * rate]);
+  const { stride } = hands;
   const start = game.save();
   const speeds: number[] = [];
   let isFlat = true;
@@ -27,9 +27,9 @@ export function measureGame<Saved, C extends Controls>({ game, level }: Problem<
     trying: for (let ticks = 0; ticks < MEASURE.seconds * rate;) {
       planner.addVaried(plan);
       const at = plan.length - stride;
-      const input = hands.read(plan, at + 1);
-      for (let held = plan[at] ?? 1; held > 0; held--) {
-        game.step(input);
+      const next = hands.hold(plan, at);
+      for (let held = Math.abs(plan[at] ?? 1); held > 0; held--) {
+        game.step(next() ?? hands.read(plan, at + 1));
         ticks++;
         if ((game.failure?.() ?? null) !== null) break trying;
         const here = spotOf(game.position());

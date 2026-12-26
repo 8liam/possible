@@ -1,5 +1,5 @@
-export { button, choice, mouse, range } from './lib/game/controls.ts';
-export type { Area, Box, Control, Controls, Game, InputOf, Level, LevelBox, MouseUnits, Point, Problem, Up } from './lib/game/game.types.ts';
+export { button, choice, mouse, range, skill } from './lib/game/controls.ts';
+export type { Area, Box, Control, Controls, Game, InputOf, Level, LevelBox, MouseUnits, Point, Problem, Skill, Up } from './lib/game/game.types.ts';
 export { replay } from './lib/game/replay.ts';
 export { search } from './lib/search/run.ts';
 export type { Result } from './lib/search/run.ts';

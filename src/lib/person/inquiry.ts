@@ -4,7 +4,6 @@ import { Search } from '../search/search.ts';
 import type { SearchOptions } from '../search/search.ts';
 import { describeBreak, findBreaks, overBy } from './breaks.ts';
 import { ANY_HAND, INQUIRY, LIFTED, SHAKING } from './inquiry.config.ts';
-import { inputsOf } from './person.ts';
 import type { Break, PersonLimits } from './person.types.ts';
 
 type Group = readonly (keyof PersonLimits)[];
@@ -130,9 +129,10 @@ export class Inquiry<C extends Controls> {
   }
 
   /** What is wrong with a run on the part of the way where the person is stuck, or anywhere when nothing is wrong there. */
-  private breaksOf({ best, controls, hands, rate, person }: Search<C>): Break[] {
+  private breaksOf(search: Search<C>): Break[] {
+    const { best, controls, rate } = search;
     if (best === null) return [];
-    const breaks = findBreaks(controls, rate, this.limits, inputsOf(controls, hands, rate, best.plan, person));
+    const breaks = findBreaks(controls, rate, this.limits, search.inputsOf(best.plan));
     const known = new Set(this.person.places.filter(({ tick }) => tick < Infinity).map(({ name, passed }) => `${passed} ${name}`));
     const last = best.stops.findLastIndex(({ place: { name, passed } }) => known.has(`${passed} ${name}`));
     const [from = 0, to = Infinity] = [best.stops[last]?.tick, best.stops[last + 1]?.tick];

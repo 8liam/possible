@@ -7,7 +7,6 @@ import type { Place } from '../search/graph.ts';
 import { SKIP_MARKS } from '../search/search.config.ts';
 import type { BestRun, Search } from '../search/search.ts';
 import { findBreaks } from '../person/breaks.ts';
-import { inputsOf } from '../person/person.ts';
 import type { Move } from '../play/move.types.ts';
 import { MARKS, NO_NAME, RULE, WARNINGS } from './describe.config.ts';
 import type { EdgeView, MoveView, PlaceView, Report, RunView, Skip } from './report.types.ts';
@@ -102,9 +101,9 @@ export class Describer<C extends Controls> {
 
   /** They only change with the best run, and working them out takes a while. */
   private inputsOf(best: BestRun): readonly Move[] {
-    const { controls, hands, rate, person } = this.search;
+    const { controls, rate, person } = this.search;
     if (this.known?.best === best) return this.known.inputs;
-    const inputs = inputsOf(controls, hands, rate, best.plan, person);
+    const inputs = this.search.inputsOf(best.plan);
     this.known = { best, inputs };
     this.breaks = person === null ? 0 : findBreaks(controls, rate, person.limits, inputs).length;
     return inputs;
@@ -113,7 +112,7 @@ export class Describer<C extends Controls> {
   private movesOf(plan: readonly number[]): MoveView[] {
     const { hands } = this.search;
     const moves: MoveView[] = [];
-    for (let at = 0; at < plan.length; at += hands.list.length + 1) moves.push({ ticks: plan[at] ?? 0, held: hands.describe(plan, at + 1) });
+    for (let at = 0; at < plan.length; at += hands.stride) moves.push({ ticks: Math.abs(plan[at] ?? 0), held: hands.describe(plan, at) });
     return moves;
   }
 

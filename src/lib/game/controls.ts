@@ -1,5 +1,5 @@
 import type { Random } from '../../utils/random.ts';
-import type { Control, Controls, InputOf, MouseUnits } from './game.types.ts';
+import type { Control, Controls, Game, InputOf, MouseUnits, Skill } from './game.types.ts';
 
 /** Part of a range that a small change covers. */
 const NUDGE = 0.12;
@@ -59,38 +59,117 @@ export function mouse(units: MouseUnits): Control<number> {
   return { ...range(-units.most, units.most), kind: { is: 'mouse', ...units } };
 }
 
-/** Turns the numbers of one move into what the game wants. */
-export class Hands<C extends Controls> {
-  readonly names: readonly string[];
-  readonly list: readonly Control[];
+/** Something that the game can do by itself, once it is told how. */
+export function skill<const How extends Controls, Input>(how: How, play: (how: InputOf<How>) => Input | null): Skill<Input> {
+  // The search only ever hands it numbers that these controls read.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  return { how, play: (given) => play(given as InputOf<How>) };
+}
 
-  constructor(controls: C) {
+/** Which skill a move uses, by number. Zero is none. */
+const WHICH: Control<number> = {
+  kind: { is: 'stick' },
+  pick: () => 0,
+  vary: (value) => value,
+  fit: (value) => value,
+  isSmooth: false,
+  read: (value) => value,
+};
+
+interface NamedSkill<Input> {
+  readonly name: string;
+  readonly skill: Skill<Input>;
+  /** Where its own numbers begin among all of them. */
+  readonly first: number;
+  readonly names: readonly string[];
+}
+
+/**
+ * Turns the numbers of one move into what the game wants. In a game with
+ * skills, a move also has the number of the skill and what each of them needs.
+ */
+export class Hands<C extends Controls = Controls> {
+  readonly list: readonly Control[];
+  /** Numbers that each move takes, with its ticks. */
+  readonly stride: number;
+  readonly skills: readonly NamedSkill<InputOf<C>>[];
+  /** Which of the numbers says what skill it is. -1 without skills. */
+  readonly skillAt: number;
+  /** The skill that each number is for. Zero for the bare controls. */
+  readonly owners: readonly number[];
+  private readonly names: readonly string[];
+
+  constructor({ controls, skills = {} }: Pick<Game<unknown, C>, 'controls' | 'skills'>) {
     this.names = Object.keys(controls);
-    this.list = Object.values(controls);
-    if (this.list.length === 0) throw new Error('A game needs at least one control.');
+    const bare = Object.values(controls);
+    if (bare.length === 0) throw new Error('A game needs at least one control.');
+    const entries = Object.entries(skills);
+    this.skillAt = entries.length === 0 ? -1 : bare.length;
+    const list: Control[] = entries.length === 0 ? bare : [...bare, WHICH];
+    const owners: number[] = list.map((_, index) => (index === this.skillAt ? -1 : 0));
+    this.skills = entries.map(([name, own], index) => {
+      const first = list.length;
+      const needs = Object.values(own.how);
+      list.push(...needs);
+      owners.push(...needs.map(() => index + 1));
+      return { name, skill: own, first, names: Object.keys(own.how) };
+    });
+    this.list = list;
+    this.owners = owners;
+    this.stride = list.length + 1;
+  }
+
+  /** The number of the skill in the move at `at`. */
+  skillOf(plan: readonly number[], at: number): number {
+    return this.skillAt < 0 ? 0 : (plan[at + 1 + this.skillAt] ?? 0);
+  }
+
+  /** How many numbers a skill can be told. */
+  countOf(which: number): number {
+    return this.owners.reduce((count, owner) => (owner === which ? count + 1 : count), 0);
+  }
+
+  /** What to hold on each tick of the move at `at`. Null when it is over. */
+  hold(plan: readonly number[], at: number): () => InputOf<C> | null {
+    const own = this.skills[this.skillOf(plan, at) - 1];
+    if (own === undefined) {
+      const input = this.read(plan, at + 1);
+      return () => input;
+    }
+    const how = this.numbersOf(own.names, plan, at + 1 + own.first, own.first);
+    return () => own.skill.play(how);
   }
 
   /** The numbers of the controls start at `at`. */
   read(plan: readonly number[], at: number): InputOf<C> {
-    const input: Record<string, unknown> = {};
-    for (let index = 0; index < this.list.length; index++) {
-      input[this.names[index] ?? ''] = this.list[index]?.read(plan[at + index] ?? 0);
-    }
     // Each value comes from the control of the same name, which TypeScript cannot follow through a loop.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    return input as InputOf<C>;
+    return this.numbersOf(this.names, plan, at, 0) as InputOf<C>;
   }
 
   /** What is held, for people. Controls at rest are left out. */
   describe(plan: readonly number[], at: number): string {
+    const own = this.skills[this.skillOf(plan, at) - 1];
+    if (own !== undefined) {
+      const how = Object.entries(this.numbersOf(own.names, plan, at + 1 + own.first, own.first)).map(([name, value]) => `${name} ${show(value)}`);
+      return how.length === 0 ? own.name : `${own.name} (${how.join(', ')})`;
+    }
     const words: string[] = [];
-    for (const [index, control] of this.list.entries()) {
-      const value = control.read(plan[at + index] ?? 0);
-      const name = this.names[index] ?? '';
+    for (const [name, value] of Object.entries(this.read(plan, at + 1))) {
       if (RESTING.includes(value)) continue;
-      if (value === true) words.push(name);
-      else words.push(`${name} ${typeof value === 'number' ? Number(value.toFixed(2)) : String(value)}`);
+      words.push(value === true ? name : `${name} ${show(value)}`);
     }
     return words.length === 0 ? 'nothing' : words.join(' + ');
   }
+
+  private numbersOf(names: readonly string[], plan: readonly number[], at: number, first: number): Record<string, unknown> {
+    const values: Record<string, unknown> = {};
+    // Runs for each move of each try, and entries() is slow.
+    for (let index = 0; index < names.length; index++) values[names[index] ?? ''] = this.list[first + index]?.read(plan[at + index] ?? 0);
+    return values;
+  }
+}
+
+function show(value: unknown): string {
+  return typeof value === 'number' ? String(Number(value.toFixed(2))) : String(value);
 }

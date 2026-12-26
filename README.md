@@ -79,6 +79,7 @@ The default export can also be a function that makes this object. Each thread lo
 | `failure()` | Optional. A few words that end the try, or `null` |
 | `touching()` | Optional, but give it if you can. The name of what the player stands on, or `null` in the air. These names are the places that skips go between. Without it, places are spots on a grid |
 | `details()` | Optional. Numbers that tell two moments in one spot apart, like a key that was picked up. A difference of 1 should matter |
+| `skills` | Optional. Things that the player can do and the search should not have to work out, see [below](#skills) |
 | `nudge(random)` | Optional. Puts the player a little off, to measure how often a move works |
 
 Next to `game` and `goal` you can give:
@@ -91,6 +92,30 @@ Next to `game` and `goal` you can give:
 A goal is a round area, `{ at: [120, 4], within: 1 }`, or a box, `{ min, max }`. With `when` it only counts at the right time.
 
 Before it starts, `possible` plays the same controls twice. If they lead to different places it stops with an error, because no run would work again.
+
+## Skills
+
+Some games need a correction on every tick. To ride a slope in a surf map, the view has to follow the slope the whole time, and a search that holds controls for a while and then changes them hardly ever gets far. If you can write down how a player does such a thing, give it to the search as a skill:
+
+```js
+import { range, skill } from '@unsurf/possible';
+
+const game = {
+  // ...
+  skills: {
+    ride: skill({ height: range(0, 10) }, ({ height }) => {
+      if (!player.isOnSlope) return null;
+      return { forward: false, turn: (height - player.y) * 0.4 };
+    }),
+  },
+};
+```
+
+The first part is what the search may choose, with the same kinds of controls. The function gives the controls for the next tick, and `null` when it is over or can not be done here. The search tries skills in any order, with any numbers, and mixes them with bare controls, so it still finds ways that you did not think of.
+
+A skill may only look at the game as it is now and at its own numbers. If it has to remember something, put that into what `save()` returns.
+
+The run that comes out has only controls in it. You can play it with `replay` in a game that has no skills. With `--organic` they go through the hand like everything else, and a hand can not change the sweep of the mouse on every tick.
 
 ## Options
 
@@ -166,6 +191,15 @@ Each cell is the middle of 5 seeds, with 10 seconds for each search, on an Apple
 
 On the short levels version 0.1 found its first run in fewer tries: 2,534 against 13,385 in `towers`. One thread now plays 4 to 9 times as many tries in the same time, which mostly makes up for it. What is new is the map of places, the skips, the long jump that 0.1 mostly missed, and less luck: the worst of 5 seeds in `long-course` went from 22.57 to 18.90 seconds.
 
+Skills make the difference between something and nothing where a game needs them. This is [`surf`](examples/surf.ts), one thread and 10 seconds for each of 5 seeds:
+
+| | Got to the end | First run, middle seed | Best run after 10 s, middle seed |
+|---|---|---|---|
+| Bare controls | 0 of 5 | - | - |
+| With two skills | 5 of 5 | 5.40 s | 8.41 s |
+
+They do not help everywhere. In a game with one button that a plain search plays well, a skill made it slower.
+
 Measure it yourself with [`bench/compare.ts`](bench/compare.ts).
 
 ## Limits
@@ -174,13 +208,14 @@ Measure it yourself with [`bench/compare.ts`](bench/compare.ts).
 - The best run is the fastest one it found. There may be a faster one.
 - Long and hard courses are still hard. A course where every part needs many exact turns of a mouse can keep it stuck for many minutes.
 - "Works 70% of the time" comes from 40 plays that each start a little off, or that are timed a little off with `--organic`. The inputs stay as planned and nobody corrects on the way, so a real player may do better.
+- A skill that turns the view on every tick may be too much for `--organic`. The surf example finds no run with it in 8 seconds, with any of 3 seeds.
 - The game has to repeat itself exactly. Random numbers must be part of what you save.
 - It can not play a closed game like a live server, where nobody can save and load the moment.
 - The speed depends on your `save`, `load` and `step`.
 
 ## Examples
 
-Each one is a level you can search with `node src/cli/main.ts examples/<name>.ts`. All but the long jump work without installing anything.
+Each one is a level you can search with `node src/cli/main.ts examples/<name>.ts`. All but the long jump and the surf ramps work without installing anything.
 
 | Level | What it shows |
 |---|---|
@@ -190,9 +225,10 @@ Each one is a level you can search with `node src/cli/main.ts examples/<name>.ts
 | [`long-course`](examples/long-course.ts) | A longer way |
 | [`low-ceiling`](examples/low-ceiling.ts) | Possible, but not for a person |
 | [`long-jump`](examples/long-jump.ts) | A Counter-Strike jump over 230 units, in 3D and with a mouse. Needs `npm install` |
+| [`surf`](examples/surf.ts) | Four ramps that take a correction on every tick, with skills for it. Needs `npm install` |
 
 ## Licence
 
 [MIT](LICENSE). The package has no dependencies, so nothing else comes with it. The random numbers are Mulberry32 by Tommy Ettinger, which is in the public domain (CC0). The papers named in `person.config.ts` are cited for their figures only.
 
-The long jump example is a special case. It runs on `@unsurf/cs-movement`, which is not MIT: it has parts ported from Valve's code, and its [notice](https://github.com/unsurf/cs-movement/blob/main/NOTICE) says that there is no licence for those. This repository only imports it. It is installed when you work on `possible` itself, and it is not in the package.
+The long jump and surf examples are a special case. They run on `@unsurf/cs-movement`, which is not MIT: it has parts ported from Valve's code, and its [notice](https://github.com/unsurf/cs-movement/blob/main/NOTICE) says that there is no licence for those. This repository only imports it. It is installed when you work on `possible` itself, and it is not in the package.

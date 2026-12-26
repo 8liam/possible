@@ -1,6 +1,5 @@
 import type { Controls, InputOf, Problem } from '../game/game.types.ts';
 import { Inquiry } from '../person/inquiry.ts';
-import { inputsOf } from '../person/person.ts';
 import type { Move } from '../play/move.types.ts';
 import { Worker } from '../play/worker.ts';
 import { DEFAULTS } from './search.config.ts';
@@ -43,10 +42,11 @@ export function search<C extends Controls>(problem: Problem<unknown, C>, options
   return { ...resultOf(brain), verdict: inquiry.verdict };
 }
 
-export function resultOf<C extends Controls>({ best, controls, hands, rate, tries, person }: Search<C>): Result<InputOf<C>> {
+export function resultOf<C extends Controls>(brain: Search<C>): Result<InputOf<C>> {
+  const { best, rate, tries } = brain;
   return {
     found: best !== null,
-    moves: best === null ? [] : inputsOf(controls, hands, rate, best.plan, person),
+    moves: best === null ? [] : brain.inputsOf(best.plan),
     seconds: best === null ? Infinity : best.ticks / rate,
     path: best?.path ?? [],
     tries,

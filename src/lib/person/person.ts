@@ -1,5 +1,5 @@
 import type { Controls, Game, InputOf, Problem } from '../game/game.types.ts';
-import type { Hands } from '../game/controls.ts';
+import { Hands } from '../game/controls.ts';
 import type { Move } from '../play/move.types.ts';
 import type { Plan } from '../play/plan.ts';
 import { Hand } from './hand.ts';
@@ -33,15 +33,18 @@ export function limitsFor(game: Partial<PersonLimits> = {}, own: Partial<PersonL
 /**
  * The same game, played by a hand. It takes any input and gives the game only
  * what a person can do, tick by tick, so everything that a search finds in it
- * is within the limits. The hand is part of what is saved.
+ * is within the limits. The hand is part of what is saved. `note` hears what the
+ * game really gets.
  */
-export function asPerson<Saved, C extends Controls>(problem: Problem<Saved, C>, { limits, seed }: Person): Problem<Held<Saved>, C> {
+export function asPerson<Saved, C extends Controls>(problem: Problem<Saved, C>, { limits, seed }: Person, note?: (input: InputOf<C>) => void): Problem<Held<Saved>, C> {
   const { game } = problem;
   const hand = new Hand(game.controls, game.rate, limits);
   let state = hand.rested(seed);
   const held: Game<Held<Saved>, C> = {
     rate: game.rate,
     controls: game.controls,
+    // They look at the game itself, and what they ask for goes through the hand like everything else.
+    ...(game.skills === undefined ? {} : { skills: game.skills }),
     save: () => ({ game: game.save(), hand: state }),
     load: (saved) => {
       game.load(saved.game);
@@ -50,6 +53,7 @@ export function asPerson<Saved, C extends Controls>(problem: Problem<Saved, C>, 
     step: (asked) => {
       const moved = hand.move(state, asked);
       state = moved.state;
+      note?.(moved.input);
       game.step(moved.input);
     },
     position: () => game.position(),
@@ -64,25 +68,32 @@ export function asPerson<Saved, C extends Controls>(problem: Problem<Saved, C>, 
   return { ...problem, game: held };
 }
 
-/** What a plan means in this game: the inputs to give it, tick by tick. With a person, that is what comes out of their hand. */
-export function inputsOf<C extends Controls>(controls: C, hands: Hands<C>, rate: number, plan: Plan, person: Person | null): Move<InputOf<C>>[] {
-  const stride = hands.list.length + 1;
+/**
+ * What the game gets when a plan is played from `start`, tick by tick. With a
+ * person, that is what comes out of their hand.
+ */
+export function inputsOf<C extends Controls>(problem: Problem<unknown, C>, start: unknown, plan: Plan, person: Person | null): Move<InputOf<C>>[] {
+  const { game } = problem;
+  const names = Object.keys(game.controls);
   const moves: Move<InputOf<C>>[] = [];
-  if (person === null) {
-    for (let at = 0; at < plan.length; at += stride) moves.push({ ticks: plan[at] ?? 0, input: hands.read(plan, at + 1) });
-    return moves;
-  }
-  const hand = new Hand(controls, rate, person.limits);
-  let state = hand.rested(person.seed);
-  for (let at = 0; at < plan.length; at += stride) {
-    const asked = hands.read(plan, at + 1);
-    for (let tick = 0; tick < (plan[at] ?? 0); tick++) {
-      const moved = hand.move(state, asked);
-      state = moved.state;
-      const last = moves.at(-1);
-      if (last !== undefined && hands.names.every((name) => last.input[name] === moved.input[name])) moves[moves.length - 1] = { input: last.input, ticks: last.ticks + 1 };
-      else moves.push({ input: moved.input, ticks: 1 });
+  const note = (input: InputOf<C>): void => {
+    const last = moves.at(-1);
+    if (last !== undefined && names.every((name) => last.input[name] === input[name])) moves[moves.length - 1] = { input: last.input, ticks: last.ticks + 1 };
+    else moves.push({ input, ticks: 1 });
+  };
+  const played: Game<unknown, C> = person === null ? game : asPerson(problem, person, note).game;
+  const before = game.save();
+  played.load(start);
+  const hands = new Hands(game);
+  for (let at = 0; at < plan.length; at += hands.stride) {
+    const next = hands.hold(plan, at);
+    for (let tick = 0; tick < Math.abs(plan[at] ?? 0); tick++) {
+      const input = next();
+      if (input === null) break;
+      if (person === null) note(input);
+      played.step(input);
     }
   }
+  game.load(before);
   return moves;
 }

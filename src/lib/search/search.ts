@@ -2,10 +2,11 @@ import { Random } from '../../utils/random.ts';
 import { Route, spotOf, wayToBox } from '../game/areas.ts';
 import { checkGame } from '../game/check.ts';
 import { Hands } from '../game/controls.ts';
-import type { Controls, Problem, Spot } from '../game/game.types.ts';
+import type { Controls, InputOf, Problem, Spot } from '../game/game.types.ts';
+import type { Move } from '../play/move.types.ts';
 import type { Arrival, Job, JobResult, Measured, MeasureJob, Mechanic, Scale, Sighting, Start } from '../play/job.types.ts';
 import { touchedIn } from '../play/player.ts';
-import { asPerson, limitsFor } from '../person/person.ts';
+import { asPerson, inputsOf, limitsFor } from '../person/person.ts';
 import type { Person } from '../person/person.ts';
 import type { PersonLimits } from '../person/person.types.ts';
 import { cutPlan, dropPlan, joinPlans } from '../play/plan.ts';
@@ -116,6 +117,7 @@ export class Search<C extends Controls> {
   strays = 0;
   working: Working = { what: 'getting to know the game', why: 'nothing was tried yet' };
   topSpeed: number;
+  private readonly given: Problem<unknown, C>;
   private readonly random: Random;
   private readonly prefer: Preference;
   private readonly longest: number;
@@ -143,9 +145,10 @@ export class Search<C extends Controls> {
     const { game } = problem;
     checkGame(game, seed, MEASURE.check);
     const scale = measureGame(problem, seed, cell);
+    this.given = given;
     this.rate = game.rate;
     this.route = new Route(problem);
-    this.hands = new Hands(game.controls);
+    this.hands = new Hands(game);
     this.random = new Random(seed);
     this.prefer = prefer;
     this.longest = this.toTicks(longest);
@@ -290,7 +293,7 @@ export class Search<C extends Controls> {
   }
 
   private get stride(): number {
-    return this.hands.list.length + 1;
+    return this.hands.stride;
   }
 
   /** Promising, or hardly tried. Both count, or it would run into the same wall forever. */
@@ -457,6 +460,11 @@ export class Search<C extends Controls> {
     const plans: Plan[] = [];
     for (let at: Moment | null = moment; at !== null; at = at.parent) plans.unshift(at.plan);
     return joinPlans(plans, this.stride);
+  }
+
+  /** What the game gets when a plan is played from the start. */
+  inputsOf(plan: Plan): readonly Move<InputOf<C>>[] {
+    return inputsOf(this.given, this.root.saved, plan, this.person);
   }
 
   /** Runs worth keeping in a file: the best one, the fastest way over each move, and to each place. */
