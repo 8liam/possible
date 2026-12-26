@@ -1,0 +1,55 @@
+import { DEFAULT_SETTINGS, PlayerController, World, brushFromAABB, vec3 } from '@unsurf/cs-movement';
+import { button, choice, range } from '../../src/index.js';
+import type { Game, Problem } from '../../src/index.js';
+import type { Box } from '../../src/watch.js';
+import { loadPlayer, savePlayer } from './player-state.js';
+import type { PlayerState } from './player-state.js';
+
+const RATE = 64;
+const RUN_UP = 320;
+const HALF_WIDTH = 96;
+const LANDING = 192;
+const PIT = -72;
+
+const CONTROLS = { forward: button(), strafe: choice('left', 'none', 'right'), turn: range(-4, 4), jump: button() };
+type Controls = typeof CONTROLS;
+
+export function longJumpBoxes(gap: number): readonly Box[] {
+  return [
+    { min: [-HALF_WIDTH, -32, 0], max: [HALF_WIDTH, 0, RUN_UP] },
+    { min: [-HALF_WIDTH, -32, -gap - LANDING], max: [HALF_WIDTH, 0, -gap] },
+  ];
+}
+
+/** One Counter-Strike jump over a gap, with the keys and the mouse a player has. */
+export function makeLongJump(gap: number): Problem<PlayerState, Controls> {
+  const world = new World();
+  world.solids.push(...longJumpBoxes(gap).map(({ min, max }) => brushFromAABB(vec3(...min), vec3(...max))));
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.airAccelerate = 100;
+  const player = new PlayerController(world, settings, vec3(0, 1, RUN_UP - 32));
+  for (let tick = 0; tick < RATE / 4; tick++) player.tick(1 / RATE);
+
+  const game: Game<PlayerState, Controls> = {
+    rate: RATE,
+    controls: CONTROLS,
+    save: () => savePlayer(player),
+    load: (saved) => loadPlayer(player, saved),
+    step: ({ forward, strafe, turn, jump }) => {
+      player.input.forward = forward;
+      player.input.left = strafe === 'left';
+      player.input.right = strafe === 'right';
+      player.input.jump = jump;
+      player.yaw += turn;
+      player.tick(1 / RATE);
+    },
+    position: () => [player.origin.x, player.origin.y, player.origin.z],
+    failure: () => (player.origin.y < PIT ? 'fell' : null),
+    // The same spot at another speed is another chance.
+    details: () => [player.velocity.x / 100, player.velocity.z / 25],
+  };
+  return {
+    game,
+    goal: { min: [-HALF_WIDTH, 0, -gap - LANDING], max: [HALF_WIDTH, 8, -gap + 16], when: () => player.onGround },
+  };
+}
