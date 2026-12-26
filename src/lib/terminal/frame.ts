@@ -50,8 +50,9 @@ function drawTitle(pane: Pane, { report, state, isStopping }: Scene): void {
     [` ${at + 1} ${TEXT.tabs[tab]} `, tab === state.tab ? 'tab' : 'dim'],
   ]);
   const tabsWidth = tabs.reduce((sum, [text]) => sum + textWidth(text), 0);
-  const room = pane.width - TEXT.app.length - tabsWidth - status.length - 2 * LAYOUT.gap;
-  const end = pane.line(0, [[TEXT.app, 'strong'], [`  ${truncate(report.name, room)}`, 'dim']]);
+  const organic = report.person === null ? '' : `  ${TEXT.organic}`;
+  const room = pane.width - TEXT.app.length - organic.length - tabsWidth - status.length - 2 * LAYOUT.gap;
+  const end = pane.line(0, [[TEXT.app, 'strong'], [organic, 'accent'], [`  ${truncate(report.name, room)}`, 'dim']]);
   pane.line(0, tabs, end + 1);
   pane.write(pane.width - status.length, 0, status, isSearching ? 'text' : 'good');
 }

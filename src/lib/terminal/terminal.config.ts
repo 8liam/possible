@@ -141,7 +141,7 @@ export const LAYOUT = {
   detailRows: 8,
   /** The part of a narrow bottom that the numbers take. */
   numbersShare: 0.54,
-  labelWidth: 7,
+  labelWidth: 8,
   mostFailures: 5,
 } as const;
 
@@ -197,6 +197,11 @@ export const TEXT = {
   noMechanics: 'Nothing learned yet.',
   failures: 'Why tries fail',
   nothingHeld: 'nothing',
+  organic: 'organic',
+  exactTick: 'exact tick',
+  withinLimits: 'a person can play it',
+  brokenLimits: 'breaks a limit of a person',
+  onlyOrganic: 'only runs a person can play',
   newerRun: 'A faster run was found. Press r to play it.',
 } as const;
 

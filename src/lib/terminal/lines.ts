@@ -1,5 +1,5 @@
-import type { Report, Skip, Watched } from '../report/report.types.ts';
-import { clock, count, percent, plural, runTime, shortCount, works } from './format.ts';
+import type { Report, RunView, Skip, Watched } from '../report/report.types.ts';
+import { clock, count, percent, plural, runTime, shortCount, works, worksExactly } from './format.ts';
 import { mechanicRows } from './moves-view.ts';
 import { LINES, TEXT } from './terminal.config.ts';
 import { clean, table } from './text.ts';
@@ -48,10 +48,11 @@ function standing({ best, progress, tries, triesPerSecond }: Report): string {
 
 /** What was found, for people. One text without a line break at the end. */
 export function summary(report: Report): string {
-  const { best, skips, mechanics, warnings } = report;
+  const { best, person, skips, mechanics, warnings } = report;
   const effort = `${count(report.tries)} tries in ${clock(report.elapsed)}, seed ${report.seed}`;
   const parts = [
     clean(best ? `Best run of ${report.name}: ${runTime(best.seconds)}, ${count(best.ticks)} ticks (${effort})` : `${report.name}: ${TEXT.noRun} ${percent(report.progress)} of the way (${effort})`),
+    ...(best && person ? [organicLine(best)] : []),
     skips.length === 0 ? TEXT.noSkipsAtAll : [plural(skips.length, 'skip'), ...skipRows(skips)].join('\n'),
   ];
   if (mechanics.length > 0) parts.push(['Learned in this game', ...mechanicRows(report)].join('\n'));
@@ -59,10 +60,16 @@ export function summary(report: Report): string {
   return parts.join('\n\n');
 }
 
+function organicLine({ isOrganic, works: part, exact }: RunView): string {
+  if (!isOrganic) return `Organic: no, it ${TEXT.brokenLimits}.`;
+  const single = exact.length === 0 ? '' : ` ${plural(exact.length, 'change')} of the controls only ${exact.length === 1 ? 'works' : 'work'} on one exact tick.`;
+  return `Organic: ${TEXT.withinLimits}. With small mistakes in timing and aim it works: ${works(part)}.${single}`;
+}
+
 function skipRows(skips: readonly Skip[]): string[] {
   return table(
     [{ title: 'from' }, { title: 'to' }, { title: 'saves', isNumber: true }, { title: 'works', isNumber: true }, { title: 'leaves out' }, { title: 'looks like a bug' }],
-    skips.map((skip) => [skip.fromName, skip.toName, runTime(skip.saves), works(skip.works), skip.leavesOut.join(SEPARATOR), skip.marks.join(SEPARATOR)]),
+    skips.map((skip) => [skip.fromName, skip.toName, runTime(skip.saves), worksExactly(skip.works, skip.exact), skip.leavesOut.join(SEPARATOR), skip.marks.join(SEPARATOR)]),
   );
 }
 

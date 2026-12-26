@@ -19,18 +19,21 @@ export function usualWorkers(): number {
  * in the order of the jobs, and each one makes room for one new job, so a seed
  * gives the same search however fast the threads are.
  */
-export class Crew<Saved, C extends Controls> {
+export class Crew<C extends Controls> {
   /** Resolves when it was stopped, and fails when a thread did. */
   readonly ended: Promise<void>;
-  private readonly search: Search<Saved, C>;
+  private readonly search: Search<C>;
   private readonly threads: { readonly thread: Thread; waiting: number }[];
   private readonly results = new Map<number, JobResult>();
   private next = 1;
   private isOver = false;
+  private readonly isDone: () => boolean;
   private readonly end: (error?: Error) => void;
 
-  constructor(search: Search<Saved, C>, file: string, workers: number) {
+  /** `isOver` is asked after each result. Without it, someone has to stop the crew. */
+  constructor(search: Search<C>, file: string, workers: number, isOver = (): boolean => false) {
     this.search = search;
+    this.isDone = isOver;
     const { promise, resolve, reject } = Promise.withResolvers<void>();
     this.ended = promise;
     this.end = (error) => {
@@ -73,7 +76,8 @@ export class Crew<Saved, C extends Controls> {
       this.next++;
       try {
         this.search.apply(ready);
-        this.give(this.search.nextJob());
+        if (this.isDone()) this.end();
+        else this.give(this.search.nextJob());
       } catch (error) {
         this.end(error instanceof Error ? error : new Error(String(error)));
       }

@@ -3,7 +3,10 @@ import { Route, spotOf, wayToBox } from '../game/areas.ts';
 import { checkGame } from '../game/check.ts';
 import { Hands } from '../game/controls.ts';
 import type { Controls, Problem, Spot } from '../game/game.types.ts';
-import type { Arrival, Job, JobResult, Measured, Mechanic, Scale, Sighting, Start } from '../play/job.types.ts';
+import type { Arrival, Job, JobResult, Measured, MeasureJob, Mechanic, Scale, Sighting, Start } from '../play/job.types.ts';
+import { asPerson, limitsFor } from '../person/person.ts';
+import type { Person } from '../person/person.ts';
+import type { PersonLimits } from '../person/person.types.ts';
 import { cutPlan, dropPlan, joinPlans } from '../play/plan.ts';
 import type { Plan } from '../play/plan.ts';
 import { GOAL, START, TUNE } from '../play/play.config.ts';
@@ -30,6 +33,8 @@ export interface SearchOptions {
   readonly longest?: number;
   /** 'safest' takes a slower run when it works more often. */
   readonly prefer?: Preference;
+  /** Only runs that a person could play. Give limits to change what a person can do. */
+  readonly organic?: boolean | Partial<PersonLimits>;
 }
 
 /** The best run so far. */
@@ -39,6 +44,8 @@ export interface BestRun {
   readonly path: readonly number[];
   readonly stops: readonly { readonly place: Place; readonly tick: number }[];
   works: number | null;
+  /** Ticks at which the controls must change exactly. Only looked for when a person plays, and null until then. */
+  exact: readonly number[] | null;
   isWaiting: boolean;
   /** Ticks, with a part of one. */
   readonly time: number;
@@ -75,6 +82,8 @@ type About = Pending['about'];
 export interface Improvement {
   readonly tries: number;
   readonly ticks: number;
+  /** Ticks of the game that were played until then. */
+  readonly ticksPlayed: number;
 }
 export interface Working {
   readonly what: string;
@@ -86,10 +95,11 @@ export interface Working {
  * from, the places they touch, and the moves between those. It hands out jobs
  * and learns from the results, always in the same order for the same seed.
  */
-export class Search<Saved, C extends Controls> {
+export class Search<C extends Controls> {
   readonly setup: WorkerSetup;
   readonly route: Route;
   readonly hands: Hands<C>;
+  readonly controls: C;
   readonly rate: number;
   readonly places: Place[] = [];
   readonly mechanics = new Mechanics();
@@ -119,8 +129,12 @@ export class Search<Saved, C extends Controls> {
   private results = 0;
   private lastMoment = 0;
 
-  constructor(problem: Problem<Saved, C>, options: SearchOptions = {}) {
-    const { seed = DEFAULTS.seed, hold = DEFAULTS.hold, longest = DEFAULTS.longest, prefer = 'fastest', cell } = options;
+  constructor(given: Problem<unknown, C>, options: SearchOptions = {}) {
+    const { seed = DEFAULTS.seed, longest = DEFAULTS.longest, organic = false, cell } = options;
+    const person = organic === false ? null : { seed, limits: limitsFor(given.person, organic === true ? {} : organic) };
+    // Nobody is exact, so a run of a person has to work when it is a little off.
+    const { prefer = person === null ? 'fastest' : 'safest', hold = [Math.max(DEFAULTS.hold[0], person?.limits.press ?? 0), DEFAULTS.hold[1]] } = options;
+    const problem = person === null ? given : asPerson(given, person);
     const { game } = problem;
     checkGame(game, seed, MEASURE.check);
     const scale = measureGame(problem, seed, cell);
@@ -130,7 +144,8 @@ export class Search<Saved, C extends Controls> {
     this.random = new Random(seed);
     this.prefer = prefer;
     this.longest = this.toTicks(longest);
-    this.setup = { scale, hold: [Math.max(1, hold[0] * game.rate), Math.max(1, hold[1] * game.rate)] };
+    this.setup = { scale, hold: [Math.max(1, hold[0] * game.rate), Math.max(1, hold[1] * game.rate)], person };
+    this.controls = game.controls;
     this.topSpeed = scale.speed;
 
     const at = spotOf(game.position());
@@ -151,6 +166,11 @@ export class Search<Saved, C extends Controls> {
       end.left = 0;
     }
     this.refresh();
+  }
+
+  /** Who plays, or null when any input is allowed. */
+  get person(): Person | null {
+    return this.setup.person;
   }
 
   private get scale(): Scale {
@@ -385,9 +405,10 @@ export class Search<Saved, C extends Controls> {
   /** Measures how often things work that people are told about. */
   private checkJob(): Job | null {
     const { best } = this;
-    if (best !== null && best.works === null && !best.isWaiting) {
+    if (best !== null && !best.isWaiting && (best.works === null || best.exact === null)) {
       best.isWaiting = true;
-      return this.measureRun(best.plan, { kind: 'works', run: best }, CHECKS.plays);
+      const stops = this.person === null ? [] : best.stops.map(({ place, tick }) => ({ name: place.name, tick }));
+      return this.measureRun(best.plan, { kind: 'works', run: best }, CHECKS.plays, Infinity, stops);
     }
     for (const { edge } of this.skips) {
       if (edge.works !== null || edge.isWaiting) continue;
@@ -397,9 +418,9 @@ export class Search<Saved, C extends Controls> {
     return null;
   }
 
-  private measureRun(plan: Plan, about: About, plays: number, mostLost = Infinity): Job {
+  private measureRun(plan: Plan, about: About, plays: number, mostLost = Infinity, stops: MeasureJob['stops'] = []): Job {
     this.working = { what: 'playing the best run again', why: plays === 0 ? 'to be sure that it works' : 'to see how often it works' };
-    const job: Job = { ...this.base(0, 0), kind: 'measure', start: this.startOf(this.root), plan, place: GOAL, plays, mostLost };
+    const job: Job = { ...this.base(0, 0), kind: 'measure', start: this.startOf(this.root), plan, place: GOAL, plays, mostLost, stops };
     return this.send(job, [this.root], about);
   }
 
@@ -411,7 +432,7 @@ export class Search<Saved, C extends Controls> {
       start = start.parent;
     }
     this.working = { what: `playing ${edge.from.name} to ${edge.to.name} again`, why: 'to see how often it works' };
-    const job: Job = { ...this.base(0, 0), kind: 'measure', start: this.startOf(start), plan, place: edge.to.name, plays: CHECKS.plays, mostLost: Infinity };
+    const job: Job = { ...this.base(0, 0), kind: 'measure', start: this.startOf(start), plan, place: edge.to.name, plays: CHECKS.plays, mostLost: Infinity, stops: this.person === null ? [] : [{ name: edge.to.name, tick: edge.leftAt - start.tick + edge.ticks }] };
     return this.send(job, [start], { kind: 'edge', edge, plan: edge.plan, offset: edge.leftAt - start.tick });
   }
 
@@ -531,13 +552,15 @@ export class Search<Saved, C extends Controls> {
         if (measured !== null) this.crown(about.plan, about.time, measured, result.sightings);
         return;
       case 'works':
-        if (measured !== null) about.run.works = measured.works;
+        if (measured !== null) Object.assign(about.run, { works: measured.works, exact: measured.exact });
         return;
       case 'edge': {
         const { edge, plan, offset } = about;
         edge.isWaiting = false;
         if (measured === null || edge.plan !== plan) return;
         edge.works = measured.works;
+        // What came before the move is not part of it.
+        edge.exact = measured.exact.filter((tick) => tick >= offset).length;
         edge.path = measured.path.slice(offset * 3);
         return;
       }
@@ -557,7 +580,7 @@ export class Search<Saved, C extends Controls> {
     } else if (isNews && tick < this.bestTicks) this.confirm(joinPlans([this.planTo(moment), plan], this.stride), tick);
     const known = a.out.get(b);
     if (known === undefined) {
-      const edge: Edge = { from: a, to: b, ticks, start: moment, plan, leftAt, times, works: null, path: [], isWaiting: false };
+      const edge: Edge = { from: a, to: b, ticks, start: moment, plan, leftAt, times, works: null, exact: 0, path: [], isWaiting: false };
       a.out.set(b, edge);
       b.into.set(a, edge);
       return;
@@ -623,8 +646,8 @@ export class Search<Saved, C extends Controls> {
     const stops = sightings
       .map(({ to, toPassed, leftAt, ticks: takes }) => ({ place: this.placeOf(to, toPassed), tick: leftAt + takes }))
       .toSorted((a, b) => a.tick - b.tick);
-    this.best = { plan: cutPlan(plan, this.stride, ticks), ticks, path, stops: [{ place: this.root.last, tick: 0 }, ...stops], works: this.prefer === 'safest' ? works : null, isWaiting: false, time, score };
-    if (ticks !== before) this.history.push({ tries: this.tries, ticks });
+    this.best = { plan: cutPlan(plan, this.stride, ticks), ticks, path, stops: [{ place: this.root.last, tick: 0 }, ...stops], works: this.prefer === 'safest' ? works : null, exact: this.person === null ? [] : null, isWaiting: false, time, score };
+    if (ticks !== before) this.history.push({ tries: this.tries, ticks, ticksPlayed: this.ticks });
     this.splices = this.splices.flatMap((splice) => {
       // The rest of the old best run is still in it, so only a win over the new one counts.
       const stop = this.best?.stops.find(({ place }) => place === splice.place);

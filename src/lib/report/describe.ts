@@ -5,7 +5,10 @@ import { GOAL } from '../play/play.config.ts';
 import type { Scale } from '../play/job.types.ts';
 import type { Place } from '../search/graph.ts';
 import { SKIP_MARKS } from '../search/search.config.ts';
-import type { Search } from '../search/search.ts';
+import type { BestRun, Search } from '../search/search.ts';
+import { findBreaks } from '../person/breaks.ts';
+import { inputsOf } from '../person/person.ts';
+import type { Move } from '../play/move.types.ts';
 import { MARKS, NO_NAME, RULE, WARNINGS } from './describe.config.ts';
 import type { EdgeView, MoveView, PlaceView, Report, RunView, Skip } from './report.types.ts';
 
@@ -18,18 +21,22 @@ export interface Circumstances {
   readonly workers: number;
   readonly seed: number;
   readonly history: Report['history'];
+  readonly verdict: string | null;
   /** Tries and ticks of searches before this one. */
   readonly before: { readonly tries: number; readonly ticks: number };
 }
 
 /** Turns what a search knows into something to look at. */
-export class Describer<Saved, C extends Controls> {
-  private readonly problem: Problem<Saved, C>;
-  private readonly search: Search<Saved, C>;
+export class Describer<C extends Controls> {
+  private readonly problem: Problem<unknown, C>;
+  private readonly search: Search<C>;
   private readonly boxes: readonly (Bounds & { readonly isSolid: boolean })[];
   private readonly map: Bounds | null;
+  private known: { readonly best: BestRun; readonly inputs: readonly Move[] } | null = null;
+  /** Limits that the best run breaks. The hand keeps to all of them, so this is a check on the hand. */
+  private breaks = 0;
 
-  constructor(problem: Problem<Saved, C>, search: Search<Saved, C>) {
+  constructor(problem: Problem<unknown, C>, search: Search<C>) {
     this.problem = problem;
     this.search = search;
     const { boxes = [] } = problem.level ?? {};
@@ -52,6 +59,7 @@ export class Describer<Saved, C extends Controls> {
       areas: search.route.stops.map(({ bounds: { min, max } }, index, { length }) => ({ name: index === length - 1 ? GOAL : `${RULE} ${index + 1}`, min, max })),
       tries: before.tries + search.tries,
       ticks: before.ticks + search.ticks,
+      person: search.person?.limits ?? null,
       working: search.working,
       best: this.run(),
       progress: best === null ? this.progress() : 1,
@@ -66,6 +74,7 @@ export class Describer<Saved, C extends Controls> {
         seconds: edge.ticks / rate,
         saves: saves / rate,
         works: edge.works,
+        exact: edge.exact,
         isOnBest,
         marks: this.marksOf(edge.path),
         path: edge.path,
@@ -73,6 +82,8 @@ export class Describer<Saved, C extends Controls> {
       mechanics: search.mechanics.view((plan) => ({ held: this.movesOf(plan).map(({ held }) => held).join(', then '), ticks: this.movesOf(plan).reduce((sum, { ticks }) => sum + ticks, 0) })),
       failures: { ...search.failures },
       warnings: [
+        ...(circumstances.verdict === null ? [] : [circumstances.verdict]),
+        ...(this.breaks > 0 ? [WARNINGS.breaks] : []),
         ...(search.strays > 0 ? [WARNINGS.strays] : []),
         ...(problem.game.touching === undefined ? [WARNINGS.noTouching] : []),
       ],
@@ -82,8 +93,21 @@ export class Describer<Saved, C extends Controls> {
   private run(): RunView | null {
     const { best, rate } = this.search;
     if (best === null) return null;
-    const { ticks, path, plan, stops, works } = best;
-    return { seconds: ticks / rate, ticks, path, moves: this.movesOf(plan), stops: stops.map(({ place, tick }) => ({ place: place.id, tick })), works };
+    const { ticks, path, plan, stops, works, exact } = best;
+    return {
+      seconds: ticks / rate, ticks, path, moves: this.movesOf(plan), stops: stops.map(({ place, tick }) => ({ place: place.id, tick })), works,
+      inputs: this.inputsOf(best), isOrganic: this.search.person !== null && this.breaks === 0, exact: exact ?? [],
+    };
+  }
+
+  /** They only change with the best run, and working them out takes a while. */
+  private inputsOf(best: BestRun): readonly Move[] {
+    const { controls, hands, rate, person } = this.search;
+    if (this.known?.best === best) return this.known.inputs;
+    const inputs = inputsOf(controls, hands, rate, best.plan, person);
+    this.known = { best, inputs };
+    this.breaks = person === null ? 0 : findBreaks(controls, rate, person.limits, inputs).length;
+    return inputs;
   }
 
   private movesOf(plan: readonly number[]): MoveView[] {

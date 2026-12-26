@@ -13,8 +13,8 @@ export interface SavedFile {
   readonly mechanics: readonly Learned[];
 }
 
-export function fileFor(game: string): string {
-  return join(FILES.folder, basename(game, extname(game)) + FILES.ending);
+export function fileFor(game: string, isOrganic: boolean): string {
+  return join(FILES.folder, basename(game, extname(game)) + (isOrganic ? FILES.organic : '') + FILES.ending);
 }
 
 function isSavedFile(value: unknown): value is SavedFile {

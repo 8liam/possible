@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, PlayerController, World, brushFromAABB, vec3 } from '@unsurf/cs-movement';
-import { button, choice, range } from '../../src/index.ts';
+import { button, choice, mouse } from '../../src/index.ts';
 import type { Game, LevelBox, Problem } from '../../src/index.ts';
 import { loadPlayer, savePlayer } from './player-state.ts';
 import type { PlayerState } from './player-state.ts';
@@ -11,7 +11,7 @@ const LANDING = 192;
 const PIT = -72;
 const NUDGE = { side: 0.5, turn: 0.2 } as const;
 
-const CONTROLS = { forward: button(), strafe: choice('left', 'none', 'right'), turn: range(-4, 4), jump: button() };
+const CONTROLS = { forward: button(), strafe: choice('left', 'none', 'right'), turn: mouse({ most: 4, degrees: 1, count: 0.044 }), jump: button() };
 type Controls = typeof CONTROLS;
 
 /** One Counter-Strike jump over a gap, with the keys and the mouse a player has. */

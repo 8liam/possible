@@ -1,4 +1,4 @@
-import type { Ending, Report } from '../report/report.types.ts';
+import type { Ending, Report, RunView } from '../report/report.types.ts';
 import { drawChart } from './chart.ts';
 import { clock, count, percent, plural, runTime, shortCount } from './format.ts';
 import { liveLayout } from './layout.ts';
@@ -66,6 +66,7 @@ function drawNumbers(pane: Pane, { report }: Scene): number {
     ['ticks', rate(shortCount(report.ticks), report.ticksPerSecond)],
     ['time', [[clock(report.elapsed), 'text'], [`  ${plural(report.workers, 'worker')}, seed ${report.seed}`, 'dim']]],
   ];
+  if (report.person !== null) rows.splice(1, 0, ['organic', organicSegments(report.best)]);
   if (report.phase === 'searching') {
     rows.push(['now', [[report.working.what, 'text']]], ['why', [[report.working.why, 'dim']]]);
   }
@@ -88,6 +89,12 @@ function bestSegments({ best, progress }: Report, width: number): readonly Segme
   }
   const words = ` ${percent(progress)} of the way`;
   return [...bar(progress, width - words.length), [words, 'text']];
+}
+
+function organicSegments(best: RunView | null): readonly Segment[] {
+  if (best === null) return [[TEXT.onlyOrganic, 'dim']];
+  if (!best.isOrganic) return [[TEXT.brokenLimits, 'warning']];
+  return [[TEXT.withinLimits, 'good'], [best.exact.length === 0 ? '' : `, ${plural(best.exact.length, TEXT.exactTick)}`, 'warning']];
 }
 
 export function bar(part: number, width: number): readonly Segment[] {

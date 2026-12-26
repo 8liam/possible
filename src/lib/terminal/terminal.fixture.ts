@@ -1,3 +1,4 @@
+import { PERSON } from '../person/person.config.ts';
 import type { LevelBox } from '../game/game.types.ts';
 import type { EdgeView, Path, PlaceView, Report, RunView, Skip, Trail } from '../report/report.types.ts';
 import { spotAt } from './camera.ts';
@@ -120,7 +121,7 @@ function runOf(course: Course): RunView {
     HOLDS.forEach((held, turn) => moves.push({ held, ticks: turn === 0 ? ticks - part * (HOLDS.length - 1) : part }));
   });
   const ticks = path.length / 3 - 1;
-  return { seconds: ticks / course.rate, ticks, path, moves, stops, works: 0.27 };
+  return { seconds: ticks / course.rate, ticks, path, moves, stops, works: 0.27, inputs: [], isOrganic: false, exact: [] };
 }
 
 function isStep(course: Course, from: number, to: number): boolean {
@@ -166,6 +167,7 @@ function skipsOf(course: Course): Skip[] {
       seconds: seconds(path, course.rate),
       saves: 3.4 / (at + 1),
       works,
+      exact: 0,
       isOnBest: isStep(course, from, to),
       marks,
       path,
@@ -195,6 +197,8 @@ function reportOf(course: Course): Report {
     ticksPerSecond: 195_300,
     workers: 8,
     seed: 7,
+    person: null,
+    verdict: null,
     working: { what: `${course.places[3]?.[0]} to ${course.places[5]?.[0]}`, why: 'few tries went there so far' },
     best,
     progress: 1,
@@ -220,6 +224,14 @@ function reportOf(course: Course): Report {
 
 export const flatReport: Report = reportOf(TOWERS);
 export const solidReport: Report = reportOf(ISLANDS);
+
+/** The same search, when only runs count that a person can play. */
+export function organicReport(report: Report): Report {
+  const { best } = report;
+  const [, second] = best?.moves ?? [];
+  const exact = best && second ? [best.moves[0]?.ticks ?? 0] : [];
+  return { ...report, person: PERSON, best: best && { ...best, isOrganic: true, exact }, skips: report.skips.map((skip, at) => ({ ...skip, exact: at })) };
+}
 
 /** The same search before it found anything. */
 export function earlyReport(report: Report): Report {

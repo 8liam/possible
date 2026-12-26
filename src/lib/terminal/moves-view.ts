@@ -21,10 +21,12 @@ export function mechanicRows(report: Report): string[] {
 
 function moveRows(report: Report): string[] {
   let tick = 0;
+  const exact = new Set(report.best?.exact);
   const rows = (report.best?.moves ?? []).map((move) => {
     const start = tick;
     tick += move.ticks;
-    return [runTime(start / report.rate), count(move.ticks), move.held || TEXT.nothingHeld];
+    const held = move.held || TEXT.nothingHeld;
+    return [runTime(start / report.rate), count(move.ticks), exact.has(start) ? `${held} (${TEXT.exactTick})` : held];
   });
   return table([{ title: 'at', isNumber: true }, { title: 'ticks', isNumber: true }, { title: 'hold' }], rows);
 }

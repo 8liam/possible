@@ -1,5 +1,5 @@
 import type { Random } from '../../utils/random.ts';
-import type { Control, Controls, InputOf } from './game.types.ts';
+import type { Control, Controls, InputOf, MouseUnits } from './game.types.ts';
 
 /** Part of a range that a small change covers. */
 const NUDGE = 0.12;
@@ -8,6 +8,9 @@ const FRESH = 0.15;
 /** How often a range that goes through zero is left at zero: hands off the stick. */
 const REST = 0.25;
 
+/** Values that mean that no key is down. */
+const RESTING: readonly unknown[] = [false, 0, 'none', null];
+
 function oneOf<T>(values: readonly T[]): Control<T> {
   const [first] = values;
   if (first === undefined) throw new Error('A choice needs at least one value.');
@@ -15,6 +18,7 @@ function oneOf<T>(values: readonly T[]): Control<T> {
   const fit = (value: number): number => Math.min(last, Math.max(0, Math.round(value)));
   const pick = (random: Random): number => random.whole(0, last);
   return {
+    kind: { is: 'keys', rest: values.find((value) => RESTING.includes(value)) },
     pick,
     // Always another one, or most changes would change nothing.
     vary: (value, random) => (last === 0 ? 0 : (fit(value) + random.whole(1, last)) % values.length),
@@ -24,7 +28,7 @@ function oneOf<T>(values: readonly T[]): Control<T> {
   };
 }
 
-/** One of a few values, like a direction or a weapon. */
+/** One of a few values, like a direction or a weapon. Each one is a key, and false, 0 or 'none' is no key at all. */
 export function choice<const T extends string | number | boolean>(...values: readonly T[]): Control<T> {
   return oneOf(values);
 }
@@ -34,18 +38,25 @@ export function button(): Control<boolean> {
   return oneOf([false, true]);
 }
 
-/** Any number between two others, like a stick, a pedal or a mouse. */
+/** Any number between two others, like a stick or a pedal. */
 export function range(min: number, max: number): Control<number> {
   if (!(min < max)) throw new Error(`A range goes from low to high, not from ${min} to ${max}.`);
   const fit = (value: number): number => Math.min(max, Math.max(min, value));
   const pick = (random: Random): number => (min < 0 && max > 0 && random.chance(REST) ? 0 : random.between(min, max));
   return {
+    kind: { is: 'stick' },
     pick,
     vary: (value, random) => (random.chance(FRESH) ? pick(random) : fit(value + random.normal((max - min) * NUDGE))),
     fit,
     isSmooth: true,
     read: fit,
   };
+}
+
+/** A mouse that turns the view: how many units it moves in a tick, to one side or the other. */
+export function mouse(units: MouseUnits): Control<number> {
+  if (!(units.most > 0 && units.degrees > 0) || (units.count !== undefined && !(units.count > 0))) throw new Error('The numbers of a mouse must be above 0.');
+  return { ...range(-units.most, units.most), kind: { is: 'mouse', ...units } };
 }
 
 /** Turns the numbers of one move into what the game wants. */
@@ -76,7 +87,7 @@ export class Hands<C extends Controls> {
     for (const [index, control] of this.list.entries()) {
       const value = control.read(plan[at + index] ?? 0);
       const name = this.names[index] ?? '';
-      if (value === false || value === 0 || value === 'none') continue;
+      if (RESTING.includes(value)) continue;
       if (value === true) words.push(name);
       else words.push(`${name} ${typeof value === 'number' ? Number(value.toFixed(2)) : String(value)}`);
     }
