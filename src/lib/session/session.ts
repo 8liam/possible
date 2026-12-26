@@ -9,7 +9,7 @@ import { Search } from '../search/search.ts';
 import type { SearchOptions } from '../search/search.ts';
 import { findSaved, writeSaved } from './saved-file.ts';
 import type { SavedFile } from './saved-file.ts';
-import { MOST_TRAILS, SAVE_EVERY, SPEED } from './session.config.ts';
+import { ASKING_FAILED, MOST_TRAILS, SAVE_EVERY, SPEED } from './session.config.ts';
 
 export interface SessionOptions extends SearchOptions {
   readonly workers: number;
@@ -42,17 +42,23 @@ export class Session implements Watched {
   private asking: Crew<Controls> | null = null;
   private readonly before: Report | null;
   private readonly begun = now();
-  private readonly history: { elapsed: number; tries: number; seconds: number }[];
+  private history: { elapsed: number; tries: number; seconds: number }[];
   private moments: Moment[] = [];
   private waiting: Trail[] = [];
   private elapsed = 0;
   private isDone = false;
+  /** Did it play everything from the file again? Until then the file knows more than the search. */
+  private isCaughtUp: boolean;
+  private saving: Promise<void> = Promise.resolve();
+  /** Why the search for what stands in the way broke off. */
+  private askingFailed: string | null = null;
 
   private constructor(problem: Problem, game: string, options: SessionOptions, saved: SavedFile | null) {
     this.options = options;
     this.game = game;
     this.search = new Search(problem, options);
     this.before = saved?.report ?? null;
+    this.isCaughtUp = saved === null;
     this.history = [...(this.before?.history ?? [])];
     if (saved !== null) {
       this.search.mechanics.restore(saved.mechanics);
@@ -94,6 +100,7 @@ export class Session implements Watched {
   report(): Report {
     this.look();
     const { before, options, search } = this;
+    if (this.isDone && !this.isCaughtUp && before !== null) return before;
     const [first, last] = [this.moments[0], this.moments.at(-1)];
     const over = first === undefined || last === undefined ? 0 : last.at - first.at;
     const speed = (key: 'tries' | 'ticks'): number => (over > 0 ? ((last?.[key] ?? 0) - (first?.[key] ?? 0)) / over : 0);
@@ -105,18 +112,21 @@ export class Session implements Watched {
       workers: options.workers,
       seed: options.seed ?? DEFAULTS.seed,
       history: this.history,
-      verdict: this.inquiry?.verdict ?? null,
+      verdict: this.verdict,
       before: { tries: before?.tries ?? 0, ticks: before?.ticks ?? 0 },
     });
   }
 
   private async run(): Promise<void> {
     const looking = setInterval(() => this.look(), SPEED.every * 1000);
-    const saving = setInterval(() => void this.save(), SAVE_EVERY * 1000);
+    // When the file can not be written, the last save says so.
+    const saving = setInterval(() => void this.save().catch(() => {}), SAVE_EVERY * 1000);
     const { seconds } = this.options;
     const ending = seconds === undefined ? undefined : setTimeout(() => this.stop(), seconds * 1000);
-    // A search that fails here fails in the crew too, which says so.
-    const asked = this.inquiry === null ? null : this.ask(this.inquiry);
+    // It gives inputs that no person can, so a game may fail here and nowhere else.
+    const asked = this.inquiry === null ? null : this.ask(this.inquiry).catch((error: unknown) => {
+      this.askingFailed = error instanceof Error ? error.message : String(error);
+    });
     try {
       await this.crew.ended;
     } finally {
@@ -131,8 +141,20 @@ export class Session implements Watched {
     }
   }
 
-  private async save(): Promise<void> {
-    await writeSaved(this.options.file, { report: this.report(), plans: this.search.keepsakes(), mechanics: this.search.mechanics.dump() });
+  private get verdict(): string | null {
+    if (this.askingFailed !== null && this.search.best === null) return `${ASKING_FAILED}: ${this.askingFailed}`;
+    return this.inquiry?.verdict ?? null;
+  }
+
+  /** One after the other, because they all write the same file. */
+  private save(): Promise<void> {
+    const write = async (): Promise<void> => {
+      this.look();
+      if (!this.isCaughtUp) return;
+      await writeSaved(this.options.file, { report: this.report(), plans: this.search.keepsakes(), mechanics: this.search.mechanics.dump() });
+    };
+    this.saving = this.saving.then(write, write);
+    return this.saving;
   }
 
   /** Looks at the clock and writes down what got better since the last time. */
@@ -144,7 +166,11 @@ export class Session implements Watched {
     this.collect();
     this.moments.push({ at, tries: search.tries, ticks: search.ticks });
     while ((this.moments[0]?.at ?? at) < at - SPEED.over) this.moments.shift();
+    if (!this.isCaughtUp && search.isRecalling) return;
     const seconds = search.best === null ? Infinity : search.best.ticks / search.rate;
+    // The old best run does not work any more: the game or the limits changed.
+    if (!this.isCaughtUp && seconds > (this.history.at(-1)?.seconds ?? Infinity)) this.history = [];
+    this.isCaughtUp = true;
     if (seconds >= (this.history.at(-1)?.seconds ?? Infinity)) return;
     this.history.push({ elapsed: (before?.elapsed ?? 0) + this.elapsed, tries: (before?.tries ?? 0) + search.tries, seconds });
   }

@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import makeBlocks from '../../../examples/blocks.ts';
 import makeTempting from '../../../examples/tempting.ts';
 import makeTowers from '../../../examples/towers.ts';
+import { choice } from '../game/controls.ts';
 import type { Controls, Problem } from '../game/game.types.ts';
 import { Worker } from '../play/worker.ts';
 import { replay } from '../game/replay.ts';
-import { resultOf } from './run.ts';
+import { resultOf, search as searchIn } from './run.ts';
 import { Search } from './search.ts';
 import type { SearchOptions } from './search.ts';
 
@@ -66,6 +67,27 @@ describe('Search', () => {
     expect(replay(makeRuled(), moves)).toBe(true);
     expect(search.best?.stops.map(({ place }) => place.name)).toContain('crate 3');
     expect(seconds).toBeGreaterThan(7);
+  });
+
+  it('does not take a platform called goal for the goal', () => {
+    let x = 0;
+    const game = {
+      rate: 60,
+      controls: { move: choice(-1, 0, 1) },
+      save: () => x,
+      load: (saved: number) => {
+        x = saved;
+      },
+      step: ({ move }: { readonly move: number }) => {
+        x += move * 0.1;
+      },
+      position: () => [x, 0] as const,
+      touching: () => (x >= 5 ? 'goal' : 'floor'),
+    };
+    const problem = { game, goal: { min: [6, -1], max: [8, 1] }, through: [{ min: [-5, -1], max: [-4, 1] }] } as const;
+    const { found, moves } = searchIn(problem, { tries: 3000 });
+    expect(found).toBe(true);
+    expect(replay(problem, moves)).toBe(true);
   });
 
   it('goes on from what another search kept', () => {

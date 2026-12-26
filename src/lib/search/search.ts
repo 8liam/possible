@@ -4,6 +4,7 @@ import { checkGame } from '../game/check.ts';
 import { Hands } from '../game/controls.ts';
 import type { Controls, Problem, Spot } from '../game/game.types.ts';
 import type { Arrival, Job, JobResult, Measured, MeasureJob, Mechanic, Scale, Sighting, Start } from '../play/job.types.ts';
+import { touchedIn } from '../play/player.ts';
 import { asPerson, limitsFor } from '../person/person.ts';
 import type { Person } from '../person/person.ts';
 import type { PersonLimits } from '../person/person.types.ts';
@@ -70,7 +71,7 @@ interface Pending {
   readonly about:
     | { readonly kind: 'explore' }
     /** Runs from a file. */
-    | { readonly kind: 'replay' }
+    | { readonly kind: 'replay'; readonly plans: readonly Plan[] }
     | { readonly kind: 'link'; readonly from: Place; readonly to: Place }
     | { readonly kind: 'tune'; readonly splice: Splice | null; readonly run: BestRun }
     | { readonly kind: 'confirm'; readonly plan: Plan; readonly time: number }
@@ -123,6 +124,10 @@ export class Search<C extends Controls> {
   private moments: Moment[] = [];
   private readonly pending = new Map<number, Pending>();
   private readonly urgent: (() => Job)[] = [];
+  /** Runs of another search that wait to be played again. */
+  private readonly unplayed = new Set<readonly Plan[]>();
+  /** Runs to the goal that are being checked. */
+  private confirming = 0;
   private splices: Splice[] = [];
   private trails: Trail[] = [];
   private jobs = 0;
@@ -149,7 +154,7 @@ export class Search<C extends Controls> {
     this.topSpeed = scale.speed;
 
     const at = spotOf(game.position());
-    const start = this.placeOf(game.touching?.() ?? START, 0);
+    const start = this.placeOf(touchedIn(game) ?? START, 0);
     start.touch(at, scale.cell);
     start.tick = 0;
     start.left = this.guess(0, at);
@@ -472,11 +477,17 @@ export class Search<C extends Controls> {
   recall(plans: readonly Plan[]): void {
     for (let at = 0; at < plans.length; at += KEEP.each) {
       const some = plans.slice(at, at + KEEP.each);
+      this.unplayed.add(some);
       this.urgent.push(() => {
         this.working = { what: 'playing what it knew again', why: 'the game may have changed' };
-        return this.send({ ...this.base(0, 0), kind: 'replay', start: this.startOf(this.root), plans: some }, [this.root], { kind: 'replay' });
+        return this.send({ ...this.base(0, 0), kind: 'replay', start: this.startOf(this.root), plans: some }, [this.root], { kind: 'replay', plans: some });
       });
     }
+  }
+
+  /** Is it still finding out whether the runs that it was given work? */
+  get isRecalling(): boolean {
+    return this.unplayed.size > 0 || (this.best === null && this.confirming > 0);
   }
 
   /** The place with this name, when a run touched it before. */
@@ -527,7 +538,9 @@ export class Search<C extends Controls> {
     const { measured, tuned } = result;
     switch (about.kind) {
       case 'explore':
+        return;
       case 'replay':
+        this.unplayed.delete(about.plans);
         return;
       case 'link': {
         const elites = result.elites.flatMap(({ start, plan, score }) => {
@@ -549,6 +562,7 @@ export class Search<C extends Controls> {
         return;
       }
       case 'confirm':
+        this.confirming--;
         if (measured !== null) this.crown(about.plan, about.time, measured, result.sightings);
         return;
       case 'works':
@@ -627,6 +641,7 @@ export class Search<C extends Controls> {
 
   /** Nothing is the best run before it was played from the very start. */
   private confirm(plan: Plan, time: number): void {
+    this.confirming++;
     this.urgent.push(() => {
       const plays = this.prefer === 'safest' ? CHECKS.plays : 0;
       const spare = (this.best?.score ?? Infinity) - time;
