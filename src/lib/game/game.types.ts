@@ -1,0 +1,98 @@
+import type { Random } from '../../utils/random.ts';
+
+/** x, y and z. Leave z out in a flat game. */
+export type Point = readonly [x: number, y: number, z?: number];
+
+/** With the third number filled in. */
+export type Spot = readonly [x: number, y: number, z: number];
+
+/**
+ * Something the player can press or push. The search only sees numbers: `read`
+ * turns one into what the game wants.
+ */
+export interface Control<T = unknown> {
+  pick(random: Random): number;
+  /** Something close to this number. */
+  vary(value: number, random: Random): number;
+  /** The nearest number that the player can really do. */
+  fit(value: number): number;
+  /** True when a number between two others makes sense, like for a stick. */
+  readonly isSmooth: boolean;
+  read(value: number): T;
+}
+
+export type Controls = Readonly<Record<string, Control>>;
+export type InputOf<C extends Controls> = { readonly [K in keyof C]: C[K] extends Control<infer T> ? T : never };
+
+/**
+ * Your game, seen from outside. The search saves a moment, tries something,
+ * and goes back to that moment, many thousands of times.
+ */
+export interface Game<Saved = unknown, C extends Controls = Controls> {
+  /** Ticks in a second. */
+  readonly rate: number;
+  readonly controls: C;
+  /**
+   * Everything that matters for what happens next, as plain data: it is sent to
+   * other threads. It must not change when the game goes on.
+   */
+  save(): Saved;
+  load(saved: Saved): void;
+  /** One tick with these controls held. */
+  step(input: InputOf<C>): void;
+  position(): Point;
+  /** Ends a try. A word or two for why, like 'fell' or 'hit a spike'. */
+  failure?(): string | null;
+  /**
+   * The name of what the player stands on or holds on to, or null in the air.
+   * Each name is a place on the map of what is possible. Without this, places
+   * are spots where the player neither rises nor falls.
+   */
+  touching?(): string | null;
+  /**
+   * What tells two moments in the same place at the same speed apart, like a
+   * key that was picked up. A difference of 1 matters.
+   */
+  details?(): readonly number[];
+  /** Puts the player a little off, to see how sturdy a move is. `random.normal(size)` is a good way. */
+  nudge?(random: Random): void;
+}
+
+/** Two corners. */
+export interface Box {
+  readonly min: Point;
+  readonly max: Point;
+}
+
+/** A round area, or a box between two corners. */
+export type Area = ({ readonly at: Point; readonly within: number } | Box) & {
+  /** Being there only counts while this is true, like standing on the ground. */
+  readonly when?: () => boolean;
+};
+
+export interface LevelBox extends Box {
+  /** 'danger' is drawn in another colour. */
+  readonly kind?: 'solid' | 'danger';
+}
+
+/** Only for drawing, and to notice runs that leave the map or go through a wall. */
+export interface Level {
+  readonly boxes?: readonly LevelBox[];
+  /** The map. A run that leaves it is marked. */
+  readonly bounds?: Box;
+  /** Where up is. */
+  readonly up?: Up;
+}
+export type Up = 'y' | '-y' | 'z';
+
+export interface Problem<Saved = unknown, C extends Controls = Controls> {
+  readonly name?: string;
+  /** Standing where the run starts. */
+  readonly game: Game<Saved, C>;
+  readonly goal: Area;
+  /** Rules: areas that every run must go through, in this order. */
+  readonly through?: readonly Area[];
+  /** Hints: a way that leads to the goal. No run has to follow it. */
+  readonly hints?: readonly Point[];
+  readonly level?: Level;
+}

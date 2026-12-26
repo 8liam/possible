@@ -1,5 +1,6 @@
 node_modules
 dist
+.possible
 site
 .DS_Store
 *.log
