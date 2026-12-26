@@ -72,7 +72,7 @@ export const WAVES = 3;
 export const ROUNDING = 1e-6;
 /** What a run did when it broke a limit, in words. */
 export const NAMES: Readonly<Record<keyof PersonLimits, { readonly did: string; readonly unit: string }>> = {
-  press: { did: 'held for', unit: 's' },
+  press: { did: 'held', unit: 's' },
   release: { did: 'pressed again after', unit: 's' },
   pressesPerSecond: { did: 'pressed', unit: 'times a second' },
   swap: { did: 'swapped for the opposite one in', unit: 's' },

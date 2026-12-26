@@ -60,6 +60,7 @@ export interface RunView {
   readonly ticks: number;
   /** One spot for the start and one after every tick. */
   readonly path: Path;
+  /** With a person: what their hand is asked to do. What it really does is in `inputs`. */
   readonly moves: readonly MoveView[];
   /** Places it touches, and the tick at which it does. */
   readonly stops: readonly { readonly place: number; readonly tick: number }[];

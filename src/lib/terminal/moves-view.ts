@@ -6,7 +6,7 @@ import { TEXT } from './terminal.config.ts';
 import type { Rect, Scene } from './terminal.types.ts';
 import { table } from './text.ts';
 
-const HELD_WIDTH = 34;
+const HELD_WIDTH = 26;
 
 /** What the search learned to do, as a table with its titles. */
 export function mechanicRows(report: Report): string[] {
