@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { Random } from '../../utils/random.ts';
 import { Footholds } from './footholds.ts';
 
-const markAt = (ticks: number) => ({ saved: null, at: 0, ticks, passed: 0, last: 'start', lastPassed: 0, lastTick: 0 });
+const markAt = (ticks: number) => ({ saved: null, at: 0, ticks, passed: 0, last: 'start', lastPassed: 0, lastTick: 0, played: [] });
 
 it('forgets what a failed try saw just before it failed', () => {
   const footholds = new Footholds();

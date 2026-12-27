@@ -148,7 +148,7 @@ export class Worker<C extends Controls> {
       const isSameSpot = tried.lostAt === best.lostAt || (tried.score < REACHED && best.score < REACHED);
       isBetter ||= tried.score < best.score;
       best = tried;
-      marks = this.around(job, saved, best, isSameSpot ? marks.filter(({ ticks }) => ticks <= mark.ticks) : []);
+      marks = this.around(job, saved, best, isSameSpot ? this.marksBefore(marks, mark, tried) : []);
     }
     return { ...NOTHING, tuned: isBetter ? best : null };
   }
@@ -157,6 +157,17 @@ export class Worker<C extends Controls> {
   private around(job: TuneJob, saved: unknown, { plan, score, lostAt }: Tuned, before: readonly Mark[]): Mark[] {
     if (score < REACHED) return this.marksOf(job, saved, plan, job.from, job.to, before);
     return this.marksOf(job, saved, plan, Math.max(job.from, lostAt - job.back), lostAt, before);
+  }
+
+  /**
+   * The marks that a change at one of them leaves as they are. Not all marks of
+   * the same tick do: those behind a skill that could not be done come later.
+   */
+  private marksBefore(marks: readonly Mark[], { at, played }: Mark, { ticks }: Tuned): Mark[] {
+    const { stride } = this.player;
+    // A run that got to the goal lost the skills that did nothing, so its moves have other numbers now.
+    if (ticks !== null) for (let index = 0; index < at; index += stride) if (played[index] === 0) return [];
+    return marks.filter((mark) => mark.at <= at);
   }
 
   /** The game at each move between two ticks. What comes before a change stays. */
