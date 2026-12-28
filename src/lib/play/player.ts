@@ -35,6 +35,8 @@ export interface Mark {
   readonly last: string;
   readonly lastPassed: number;
   readonly lastTick: number;
+  /** The plan that led here. Up to `at` it says how long each move really took. */
+  readonly played: Plan;
 }
 
 export interface TryOptions {
@@ -240,6 +242,9 @@ export class Player<Saved, C extends Controls> {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     game.load(from === undefined ? saved : (from.saved as Saved));
     if (options.nudge !== undefined) game.nudge?.(options.nudge);
+    // A skill that was over sooner on the way here still has its old length in this plan. Ticks
+    // that nobody played would make a cut of it end too early.
+    if (from !== undefined) for (let index = 0; index < from.at; index += stride) plan[index] = from.played[index] ?? 0;
     // Getting marks only repeats a run that was counted before.
     if (marks === undefined) this.tries++;
     path.length = 0;
@@ -278,7 +283,7 @@ export class Player<Saved, C extends Controls> {
         grower.grow(plan, contextOf(this.kindOf(touch, vertical, ticks - touchedAt), speed, scale));
       }
       if (marks !== undefined && ticks >= marks.from && ticks <= marks.to) {
-        marks.list.push({ saved: game.save(), at, ticks, passed, last, lastPassed, lastTick });
+        marks.list.push({ saved: game.save(), at, ticks, passed, last, lastPassed, lastTick, played: plan });
       }
       const next = this.hands.hold(plan, at);
       const planned = plan[at] ?? 1;
@@ -395,7 +400,7 @@ export class Player<Saved, C extends Controls> {
         const key = this.keyOf(passed, touch, here, [(x - beforeX) * rate, (y - beforeY) * rate, (z - beforeZ) * rate], vertical, speed);
         if (footholds.wants(key, ticks)) {
           const cost = ticks * FOOTHOLDS.early + (route.left(passed, here) / scale.speed) * rate;
-          footholds.note(key, { saved: game.save(), at, ticks, passed, last, lastPassed, lastTick }, plan, cost);
+          footholds.note(key, { saved: game.save(), at, ticks, passed, last, lastPassed, lastTick, played: plan }, plan, cost);
         }
       }
     }
